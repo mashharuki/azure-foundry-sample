@@ -8,5 +8,13 @@
   },
   "peerDependencies": {
     "typescript": "^5"
+  },
+  "exports": "./index.ts",
+  "scripts": {
+    "typecheck": "bun --bun tsc --noEmit"
+  },
+  "dependencies": {
+    "@foundry/api-specs": "workspace:*",
+    "zod": "^4.0.0"
   }
 }

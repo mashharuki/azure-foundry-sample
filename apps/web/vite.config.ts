@@ -9,6 +9,11 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("/node_modules/zod/")) return "validation";
+        },
+      },
       onwarn(warning, warn) {
         if (warning.code === "MODULE_LEVEL_DIRECTIVE" && warning.message.includes("use client")) return;
         warn(warning);

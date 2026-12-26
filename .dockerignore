@@ -14,3 +14,4 @@
 !apps/web/package.json
 !packages/shared/
 !packages/shared/package.json
+!packages/shared/index.ts

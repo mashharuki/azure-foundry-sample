@@ -1,9 +1,10 @@
+import { chatRequestSchema, errorSchema, healthSchema, invalidQuestion, maxMessages, replySchema } from "shared";
 import { createRoot } from "react-dom/client";
 import { useEffect, useRef, useState } from "react";
 import { ChatComposer, ChatMessage } from "@astryxdesign/core/Chat";
 import { Button } from "@astryxdesign/core/Button";
 import { Cloud, Code2, Layers3, Plus, ArrowUpRight, History, X, Trash2 } from "lucide-react";
-import { chatPath, healthPath, type ChatRequest, type Health, type ApiError, maxLength, maxMessages, type Message, type Reply } from "@foundry/api-specs";
+import { chatPath, healthPath, type Message } from "@foundry/api-specs";
 import "@astryxdesign/core/reset.css";
 import "@astryxdesign/core/astryx.css";
 import "./style.css";
@@ -50,7 +51,7 @@ function App() {
   const bottom = useRef<HTMLDivElement>(null);
   const messages = threads.find(t => t.id === id)?.messages ?? [];
   useEffect(() => {
-    fetch(api + healthPath).then(r => r.json()).then((data: Health) =>
+    fetch(api + healthPath).then(r => r.json()).then(data => healthSchema.parse(data)).then(data =>
       setMode(data.mode === "demo" ? "デモモード" : "Microsoft Foundry")
     ).catch(() => setMode("未接続"));
   }, []);
@@ -63,8 +64,13 @@ function App() {
   }
   async function send(value: string) {
     if (!value.trim() || busy) return;
-    if (value.length > maxLength) return setError("2000文字以内で入力してください。");
     const next: Message[] = [...messages, {role:"user", content:value.trim()}];
+    const request = chatRequestSchema.safeParse({messages: next.slice(-maxMessages)});
+    if (!request.success) {
+      setDraft(value);
+      setError(invalidQuestion);
+      return;
+    }
     function save(items: Message[]) {
       setThreads(old => [{id, messages: items}, ...old.filter(t => t.id !== id)].filter(t => t.messages.length));
     }
@@ -75,16 +81,19 @@ function App() {
     try {
       const response = await fetch(api + chatPath, {
         method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({messages: next.slice(-maxMessages)} satisfies ChatRequest),
+        body: JSON.stringify(request.data),
         signal: AbortSignal.timeout(60000),
       });
-      const reply: Reply | ApiError = await response.json();
-      if (!response.ok || "error" in reply || !reply.text) {
-        setError("error" in reply ? reply.error : "回答を取得できませんでした。");
+      const body: unknown = await response.json().catch(() => null);
+      const result = replySchema.safeParse(body);
+      if (!response.ok || !result.success) {
+        const failure = errorSchema.safeParse(body);
+        setError(failure.success ? failure.data.error : "回答を取得できませんでした。");
         save(messages);
         setDraft(value);
         return;
       }
+      const reply = result.data;
       save([...next, {role:"assistant", content:reply.text}]);
       setMode(reply.model === "demo" ? "デモモード" : reply.model);
     } catch {

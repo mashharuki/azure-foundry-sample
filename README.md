@@ -22,6 +22,7 @@ bun run dev
 - `apps/web` は React 19 と Vite 7 を使い、Astryx の ChatComposer、ChatMessage、Button を組み合わせます。
 - `apps/api` は Bun の HTTP サーバーです。1回につき直近5往復と今回の質問を渡します。各メッセージは2000文字以内、出力は512トークンまで、推論タイムアウトは30秒です。
 - [OpenAPI 定義](packages/api-specs/openapi.yaml) は GET /health、POST /api/chat、OPTIONS /api/chat を定義します。変更時は `bun run api:generate` を実行し、[生成型](packages/api-specs/generated.ts) もコミットします。画面と API が同じ型を参照します。
+- [shared](packages/shared/) の Zod スキーマで送信前と受信後の値を検証します。会話の上限、発言順、応答形式も共有します。
 
 ```sh
 bun run typecheck  # 生成型の鮮度と各アプリの型

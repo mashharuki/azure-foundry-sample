@@ -1,4 +1,5 @@
-import { chatPath, healthPath, type ChatRequest, type ApiError, type Health, parseMessages, maxLength, type Message, type Reply } from "@foundry/api-specs";
+import { chatRequestSchema, errorSchema, healthSchema, invalidQuestion, maxLength, replySchema } from "shared";
+import { chatPath, healthPath, type ApiError, type Health, type Message, type Reply } from "@foundry/api-specs";
 import { chat, InferenceError } from "./client";
 
 export async function demo(messages: Message[]): Promise<Reply> {
@@ -18,9 +19,9 @@ export function createApi(origin: string, infer: (messages: Message[]) => Promis
       "Access-Control-Allow-Methods": "POST, OPTIONS",
       "Cache-Control": "no-store",
     };
-    const json = (data: Reply | ApiError | Health, status = 200) => Response.json(data, { status, headers });
+    const json = (data: Reply | ApiError | Health, status = 200) => Response.json("error" in data ? errorSchema.parse(data) : data, { status, headers });
     const path = new URL(req.url).pathname;
-    if (path === healthPath && req.method === "GET") return json({ mode: infer === demo ? "demo" : "azure" } satisfies Health);
+    if (path === healthPath && req.method === "GET") return json(healthSchema.parse({ mode: infer === demo ? "demo" : "azure" }));
     if (path !== chatPath) return json({ error: "Not found" }, 404);
     const source = req.headers.get("origin");
     if (source && source !== origin) return new Response(null, { status: 403 });
@@ -28,11 +29,11 @@ export function createApi(origin: string, infer: (messages: Message[]) => Promis
     if (req.method !== "POST") return json({ error: "POST only" }, 405);
     if (req.headers.get("content-type")?.split(";")[0] !== "application/json") return json({ error: "JSON only" }, 415);
     const body = await req.json().catch(() => null);
-    const messages: ChatRequest["messages"] | null = parseMessages(body?.messages);
-    if (!messages) return json({ error: "質問の長さや会話の形式を確認してください。" }, 400);
+    const request = chatRequestSchema.safeParse(body);
+    if (!request.success) return json({ error: invalidQuestion + "会話の順序も確認してください。" }, 400);
     try {
-      const { text, model } = await infer(messages);
-      return json({ text: text.slice(0, maxLength), model } satisfies Reply);
+      const { text, model } = await infer(request.data.messages);
+      return json(replySchema.parse({ text: text.slice(0, maxLength), model }));
     } catch (error) {
       if (error instanceof InferenceError && error.status === 429) return json({ error: "利用上限に達しました。少し待ってください。" }, 429);
       if (error instanceof Error && error.name === "TimeoutError") return json({ error: "応答がタイムアウトしました。" }, 504);

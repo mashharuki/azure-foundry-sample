@@ -12,7 +12,12 @@
     "@foundry/api-specs": "workspace:*",
     "lucide-react": "^0.577.0",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "shared": "workspace:*"
   },
-  "devDependencies": {"@types/react": "^19", "@types/react-dom": "^19", "vite": "^7.3.0"}
+  "devDependencies": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "vite": "^7.3.0"
+  }
 }

@@ -17,6 +17,7 @@
       "dependencies": {
         "@azure/identity": "^4.13.0",
         "@foundry/api-specs": "workspace:*",
+        "shared": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "1.3.13",
@@ -31,6 +32,7 @@
         "lucide-react": "^0.577.0",
         "react": "^19.2.0",
         "react-dom": "^19.2.0",
+        "shared": "workspace:*",
       },
       "devDependencies": {
         "@types/react": "^19",
@@ -43,6 +45,10 @@
     },
     "packages/shared": {
       "name": "shared",
+      "dependencies": {
+        "@foundry/api-specs": "workspace:*",
+        "zod": "^4.0.0",
+      },
       "devDependencies": {
         "@types/bun": "latest",
       },
