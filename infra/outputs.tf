@@ -1,5 +1,5 @@
 # apps/api/.env の AZURE_OPENAI_ENDPOINT に渡すベース URL。
-# API のパスは apps/api/src/client.ts で追加する。
+# API のパスは apps/api/src/lib/client.ts で追加する。
 output "endpoint" {
   value = "https://${azurerm_cognitive_account.foundry.custom_subdomain_name}.openai.azure.com"
 }
@@ -24,4 +24,38 @@ output "web_url" {
 }
 output "api_url" {
   value = one([for app in azurerm_container_app.api : "https://${app.ingress[0].fqdn}"])
+}
+
+# ローカル API の環境変数と、静的サイトに埋め込む公開値を分離する。
+output "api_environment" {
+  value = merge(local.api_environment, {
+    AZURE_OPENAI_ENDPOINT   = "https://${local.account_name}.openai.azure.com"
+    AZURE_OPENAI_DEPLOYMENT = azurerm_cognitive_deployment.chat.name
+  })
+}
+
+locals {
+  web_environment = {
+    VITE_ENTRA_TENANT_ID = var.tenant_id
+    VITE_ENTRA_SPA_ID    = azuread_application.spa.client_id
+    VITE_ENTRA_API_ID    = azuread_application.api.client_id
+  }
+}
+output "web_environment" {
+  value = local.web_environment
+}
+
+# CD で使う GitHub Actions Variables。トークンやパスワードは出力しない。
+output "github_variables" {
+  value = local.github_enabled && var.api_tag != "" ? merge(local.web_environment, {
+    AZURE_CLIENT_ID       = azurerm_user_assigned_identity.github[0].client_id
+    AZURE_TENANT_ID       = var.tenant_id
+    AZURE_SUBSCRIPTION_ID = var.subscription_id
+    AZURE_RESOURCE_GROUP  = azurerm_resource_group.sample.name
+    ACR_NAME              = azurerm_container_registry.api.name
+    ACR_HOST              = azurerm_container_registry.api.login_server
+    API_APP               = azurerm_container_app.api[0].name
+    VITE_API_URL          = "https://${azurerm_container_app.api[0].ingress[0].fqdn}"
+    WEB_STORAGE           = azurerm_storage_account.web.name
+  }) : {}
 }

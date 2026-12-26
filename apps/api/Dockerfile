@@ -6,8 +6,8 @@ COPY packages/shared/package.json packages/shared/
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 RUN bun install --production --frozen-lockfile --filter @foundry/api
-COPY packages/api-specs/*.ts packages/api-specs/
-COPY packages/shared/index.ts packages/shared/
+COPY packages/api-specs/src packages/api-specs/src
+COPY packages/shared/src packages/shared/src
 COPY apps/api/src apps/api/src
 ENV HOST=0.0.0.0 PORT=3000 CHAT_MODE=azure
 USER bun

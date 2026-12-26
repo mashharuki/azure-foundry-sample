@@ -9,8 +9,10 @@
     "typecheck": "bun --bun tsc --noEmit"
   },
   "dependencies": {
-    "@foundry/api-specs": "workspace:*",
+    "@azure/cosmos": "^4.10.4",
     "@azure/identity": "^4.13.0",
+    "@foundry/api-specs": "workspace:*",
+    "jose": "^6.3.1",
     "shared": "workspace:*"
   },
   "devDependencies": {

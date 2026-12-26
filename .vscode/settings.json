@@ -1,0 +1,10 @@
+{
+  "files.exclude": {
+    "infra/.terraform": true,
+    "infra/*.tfplan": true,
+    "infra/*.tfstate*": true,
+    "infra/*.tfvars": true,
+    "infra/*.tfvars.json": true,
+    "infra/crash*.log": true
+  }
+}

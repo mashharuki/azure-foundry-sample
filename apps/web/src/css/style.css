@@ -79,3 +79,6 @@ h2 {font-size:20px;font-weight:bold}
 .answer table { border-collapse: collapse }
 .answer th, .answer td { padding: .4em .75em; border: 1px solid #c6d9ee }
 .answer th { font-weight: 600; background: #edf5ff }
+.signin { text-align:center; background:#fff; border-radius:24px; padding:26px; border:1px solid #c6d9ee }
+.signin p { margin-bottom:18px }
+@media(max-width:520px){.top {flex-wrap:wrap} nav {flex-wrap:wrap}}

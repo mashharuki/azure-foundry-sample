@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { createApi, demo } from "../src/api";
-import { InferenceError } from "../src/client";
+import { createApi, demo } from "../src/lib/api";
+import { InferenceError } from "../src/lib/client";
 
 const origin = "https://sample.z11.web.core.windows.net";
 const message = { role: "user", content: "Azure" };

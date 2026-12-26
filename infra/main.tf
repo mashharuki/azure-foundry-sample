@@ -140,8 +140,14 @@ resource "azurerm_container_app" "api" {
   container_app_environment_id = azurerm_container_app_environment.api.id
   revision_mode                = "Single"
   workload_profile_name        = "Consumption"
-  depends_on = [azurerm_role_assignment.pull, azurerm_role_assignment.api_inference,
-  azurerm_cognitive_deployment.chat, azurerm_storage_account_static_website.web]
+  depends_on = [
+    azurerm_cosmosdb_sql_role_assignment.history,
+    azuread_application_pre_authorized.spa,
+    azurerm_role_assignment.pull,
+    azurerm_role_assignment.api_inference,
+    azurerm_cognitive_deployment.chat,
+    azurerm_storage_account_static_website.web,
+  ]
 
   lifecycle {
     precondition {
@@ -178,6 +184,13 @@ resource "azurerm_container_app" "api" {
       image  = "${azurerm_container_registry.api.login_server}/chat-api:${var.api_tag}"
       cpu    = 0.25
       memory = "0.5Gi"
+      dynamic "env" {
+        for_each = local.api_environment
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
       env {
         name  = "AZURE_CLIENT_ID"
         value = azurerm_user_assigned_identity.api.client_id
@@ -196,4 +209,153 @@ resource "azurerm_container_app" "api" {
       }
     }
   }
+}
+
+locals {
+  # 同じスコープ ID を API と SPA の両方に登録する。
+  chat_scope = uuidv5("url", "https://sora.example/chat.access")
+  owners     = [data.azurerm_client_config.current.object_id]
+  api_environment = {
+    ENTRA_TENANT_ID = var.tenant_id
+    ENTRA_API_ID    = azuread_application.api.client_id
+    ENTRA_SPA_ID    = azuread_application.spa.client_id
+    COSMOS_ENDPOINT = azurerm_cosmosdb_account.history.endpoint
+  }
+  github_enabled = var.github_subject != ""
+}
+
+# 単一テナント専用の API。v2 トークンの aud は API のクライアント ID になる。
+resource "azuread_application" "api" {
+  display_name     = "Sora Chat API"
+  owners           = local.owners
+  sign_in_audience = "AzureADMyOrg"
+  api {
+    requested_access_token_version = 2
+    oauth2_permission_scope {
+      id                         = local.chat_scope
+      value                      = "chat.access"
+      enabled                    = true
+      type                       = "User"
+      admin_consent_display_name = "Sora チャットの利用"
+      admin_consent_description  = "本人として質問し、本人の会話履歴を管理します。"
+      user_consent_display_name  = "Sora チャットの利用"
+      user_consent_description   = "質問を送信し、自分の会話履歴を管理します。"
+    }
+  }
+  # 作成後に判明する client_id を使うため URI は次のリソースで管理する。
+  lifecycle { ignore_changes = [identifier_uris] }
+}
+
+resource "azuread_application_identifier_uri" "api" {
+  application_id = azuread_application.api.id
+  identifier_uri = "api://${azuread_application.api.client_id}"
+}
+
+# ブラウザは認可コード + PKCE を使用する。クライアントシークレットは不要。
+resource "azuread_application" "spa" {
+  display_name     = "Sora Chat Web"
+  owners           = local.owners
+  sign_in_audience = "AzureADMyOrg"
+  single_page_application {
+    redirect_uris = [azurerm_storage_account.web.primary_web_endpoint, "http://localhost:5173/"]
+  }
+  required_resource_access {
+    resource_app_id = azuread_application.api.client_id
+    resource_access {
+      id   = local.chat_scope
+      type = "Scope"
+    }
+  }
+}
+
+resource "azuread_service_principal" "chat" {
+  for_each  = { api = azuread_application.api.client_id, spa = azuread_application.spa.client_id }
+  client_id = each.value
+  owners    = local.owners
+}
+
+resource "azuread_application_pre_authorized" "spa" {
+  depends_on           = [azuread_application_identifier_uri.api, azuread_service_principal.chat]
+  application_id       = azuread_application.api.id
+  authorized_client_id = azuread_application.spa.client_id
+  permission_ids       = [local.chat_scope]
+}
+
+# 履歴専用のサーバーレス Cosmos DB。キー認証は無効化し、データ用 RBAC を使う。
+resource "azurerm_cosmosdb_account" "history" {
+  name                         = "sora-history-${substr(sha256(var.subscription_id), 0, 14)}"
+  location                     = var.location
+  resource_group_name          = azurerm_resource_group.sample.name
+  offer_type                   = "Standard"
+  kind                         = "GlobalDocumentDB"
+  local_authentication_enabled = false
+  capabilities { name = "EnableServerless" }
+  consistency_policy { consistency_level = "Session" }
+  geo_location {
+    location          = var.location
+    failover_priority = 0
+  }
+}
+
+resource "azurerm_cosmosdb_sql_database" "history" {
+  name                = "sora"
+  resource_group_name = azurerm_resource_group.sample.name
+  account_name        = azurerm_cosmosdb_account.history.name
+}
+
+# 検証済みのテナント ID とユーザー ID を連結した owner で履歴を分ける。
+resource "azurerm_cosmosdb_sql_container" "threads" {
+  name                  = "threads"
+  resource_group_name   = azurerm_resource_group.sample.name
+  account_name          = azurerm_cosmosdb_account.history.name
+  database_name         = azurerm_cosmosdb_sql_database.history.name
+  partition_key_paths   = ["/owner"]
+  partition_key_version = 2
+}
+
+# Cosmos DB Built-in Data Contributor を API とローカル開発者に限定する。
+resource "azurerm_cosmosdb_sql_role_assignment" "history" {
+  for_each            = { api = azurerm_user_assigned_identity.api.principal_id, developer = data.azurerm_client_config.current.object_id }
+  resource_group_name = azurerm_resource_group.sample.name
+  account_name        = azurerm_cosmosdb_account.history.name
+  role_definition_id  = "${azurerm_cosmosdb_account.history.id}/sqlRoleDefinitions/00000000-0000-0000-0000-000000000002"
+  scope               = "${azurerm_cosmosdb_account.history.id}/dbs/${azurerm_cosmosdb_sql_database.history.name}/colls/${azurerm_cosmosdb_sql_container.threads.name}"
+  principal_id        = each.value
+}
+
+# GitHub Actions 専用の ID。アプリ実行用の ID と分け、推論・履歴権限は付けない。
+resource "azurerm_user_assigned_identity" "github" {
+  count               = local.github_enabled ? 1 : 0
+  name                = "id-sora-github"
+  location            = var.location
+  resource_group_name = azurerm_resource_group.sample.name
+}
+
+resource "azurerm_federated_identity_credential" "main" {
+  count     = local.github_enabled ? 1 : 0
+  name      = "github-main"
+  parent_id = azurerm_user_assigned_identity.github[0].id
+  issuer    = "https://token.actions.githubusercontent.com"
+  audience  = ["api://AzureADTokenExchange"]
+  subject   = var.github_subject
+}
+
+resource "azurerm_role_assignment" "publish" {
+  for_each = local.github_enabled ? {
+    AcrPush                         = azurerm_container_registry.api.id
+    "Storage Blob Data Contributor" = azurerm_storage_account.web.id
+  } : {}
+  scope                = each.value
+  role_definition_name = each.key
+  principal_type       = "ServicePrincipal"
+  principal_id         = azurerm_user_assigned_identity.github[0].principal_id
+}
+
+# 初回の API 作成は Terraform が行い、以降は Actions からイメージを更新できる。
+resource "azurerm_role_assignment" "release" {
+  count                = local.github_enabled && var.api_tag != "" ? 1 : 0
+  scope                = azurerm_container_app.api[0].id
+  role_definition_name = "Container Apps Contributor"
+  principal_type       = "ServicePrincipal"
+  principal_id         = azurerm_user_assigned_identity.github[0].principal_id
 }

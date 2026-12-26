@@ -4,10 +4,10 @@
   "packageManager": "bun@1.3.13",
   "workspaces": ["apps/*", "packages/*"],
   "scripts": {
-    "api:generate": "openapi-typescript packages/api-specs/openapi.yaml -o packages/api-specs/generated.ts",
+    "api:generate": "openapi-typescript packages/api-specs/openapi.yaml -o packages/api-specs/src/generated.ts",
     "api:check": "bun run api:generate --check",
     "dev": "CHAT_MODE=demo bun run --parallel api web",
-    "dev:azure": "CHAT_MODE=azure bun run --parallel api web",
+    "dev:azure": "WEB_ORIGIN=http://localhost:5173 CHAT_MODE=azure bun run --parallel api web",
     "api": "bun run --cwd apps/api dev",
     "web": "bun run --cwd apps/web dev",
     "build": "bun run --cwd apps/web build",
@@ -15,6 +15,8 @@
     "typecheck": "bun run api:check && bun run --filter '*' typecheck && bun --bun tsc --noEmit --skipLibCheck --module Preserve --target es2022 --strict tests/*.ts e2e*.config.ts",
     "test": "bun test",
     "test:e2e": "E2E_TELEMETRY_DISABLED=1 e2e run",
+    "test:signin": "LOCAL_SIGNIN_TEST=1 E2E_TELEMETRY_DISABLED=1 e2e run --config e2e.azure.config.ts",
+    "dev:signin": "PORT=3018 WEB_ORIGIN=http://127.0.0.1:5188 CHAT_MODE=azure ENTRA_TENANT_ID=tenant ENTRA_API_ID=api ENTRA_SPA_ID=spa COSMOS_ENDPOINT=https://test.documents.azure.com VITE_API_URL= VITE_ENTRA_TENANT_ID=tenant VITE_ENTRA_API_ID=api VITE_ENTRA_SPA_ID=spa bun run --parallel api web",
     "test:azure": "E2E_TELEMETRY_DISABLED=1 e2e run --config e2e.azure.config.ts --retries 0 --assertion-timeout 60000 --max-duration 130000",
     "dev:e2e": "PORT=3017 WEB_ORIGIN=http://127.0.0.1:5187 CHAT_MODE=demo bun run --parallel api web"
   },

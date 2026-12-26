@@ -9,3 +9,9 @@ export type ApiError = Chat["responses"][400]["content"]["application/json"];
 export type Health = paths["/health"]["get"]["responses"][200]["content"]["application/json"];
 export const chatPath = "/api/chat" satisfies keyof paths;
 export const healthPath = "/health" satisfies keyof paths;
+
+import type { components } from "./generated";
+export type Thread = components["schemas"]["Thread"];
+export type ThreadSummary = components["schemas"]["ThreadSummary"];
+export type StreamEvent = components["schemas"]["StreamEvent"];
+export const threadsPath = "/api/threads" satisfies keyof paths;

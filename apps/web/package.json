@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@astryxdesign/core": "0.7.36",
+    "@azure/msal-browser": "4",
     "@foundry/api-specs": "workspace:*",
     "lucide-react": "^0.577.0",
     "react": "^19.2.0",

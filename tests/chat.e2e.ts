@@ -39,3 +39,13 @@ test("Markdown の見出しを描画し、デモモデルを会話の途中で�
   await expect(screen.getByText("gpt-oss-120b (デモ)")).toBeVisible();
   await app.screenshot("markdown-switch");
 });
+
+test("回答の途中で停止すると、未完成の会話は履歴に残らない", async ({ app, screen }) => {
+  await app.open("/");
+  await screen.getByRole("button", "React と Vite の役割は？").tap();
+  await expect(screen.getByLabel("会話")).toContainText("画面を組み立て");
+  await screen.getByRole("button", "Stop").tap();
+  await expect(screen.getByRole("alert")).toContainText("回答を停止しました");
+  await screen.getByRole("button", "履歴").tap();
+  await expect(screen.getByRole("dialog")).toContainText("まだ会話がありません");
+});

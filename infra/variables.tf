@@ -62,3 +62,13 @@ variable "foundry_prefix" {
     error_message = "英小文字で始まり英数字で終わる、2〜50文字の接頭辞を指定してください。"
   }
 }
+
+# 信頼するリポジトリの main ブランチだけを指定する。未指定なら CD 用の ID と権限は作らない。
+variable "github_subject" {
+  type    = string
+  default = ""
+  validation {
+    condition     = var.github_subject == "" || can(regex("^repo:[a-zA-Z0-9_.-]+(@[0-9]+)?/[a-zA-Z0-9_.-]+(@[0-9]+)?:ref:refs/heads/main$", var.github_subject))
+    error_message = "GitHub OIDC の main ブランチ用 subject を指定してください。"
+  }
+}

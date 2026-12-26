@@ -5,6 +5,10 @@ terraform {
   # Azure リソースを操作する AzureRM プロバイダーは 4.x 系を使う。
   # 実際に選ばれたバージョンは .terraform.lock.hcl に記録される。
   required_providers {
+    azuread = {
+      source  = "hashicorp/azuread"
+      version = "~> 3.0"
+    }
     azurerm = {
       source  = "hashicorp/azurerm"
       version = "~> 4.0"
@@ -25,4 +29,8 @@ provider "azurerm" {
       purge_soft_delete_on_destroy = false
     }
   }
+}
+
+provider "azuread" {
+  tenant_id = var.tenant_id
 }

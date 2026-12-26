@@ -1,16 +1,17 @@
-import { chatRequestSchema, errorSchema, healthSchema, invalidQuestion, maxMessages, replySchema } from "shared";
-import { createRoot } from "react-dom/client";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { ChatComposer, ChatMessage } from "@astryxdesign/core/Chat";
-import { Button } from "@astryxdesign/core/Button";
-import { Cloud, Code2, Layers3, Plus, ArrowUpRight, History, X, Trash2 } from "lucide-react";
-import { chatPath, healthPath, type Message } from "@foundry/api-specs";
-import "@astryxdesign/core/reset.css";
 import "@astryxdesign/core/astryx.css";
-import "./style.css";
+import { Button } from "@astryxdesign/core/Button";
+import { ChatComposer, ChatMessage } from "@astryxdesign/core/Chat";
+import "@astryxdesign/core/reset.css";
+import { healthPath, threadsPath, type Message, type ThreadSummary } from "@foundry/api-specs";
+import { ArrowUpRight, Cloud, Code2, History, Layers3, Plus, Trash2, X } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { chatRequestSchema, healthSchema, invalidQuestion, maxMessages, summarySchema, threadSchema } from "shared";
+import type { Session } from "./lib/auth";
+import { ApiError, request, streamReply } from "./lib/requests";
+import "./css/style.css";
 
-const Answer = lazy(() => import("./Answer"));
-const api = import.meta.env.VITE_API_URL ?? "";
+const Answer = lazy(() => import("./components/Answer"));
 const ideas = [
   [Cloud, "Azure の構成を教えて"],
   [Code2, "React と Vite の役割は？"],
@@ -40,82 +41,134 @@ function Landscape() {
   </svg>;
 }
 
-type DisplayMessage = Message & { model?: string };
-type Thread = { id: number; messages: DisplayMessage[] };
+type Thread = { id: string; messages: Message[] };
 function App() {
   const [threads, setThreads] = useState<Thread[]>([]);
-  const [id, setId] = useState(0);
+  const [id, setId] = useState(() => crypto.randomUUID() as string);
+  const [saved, setSaved] = useState<ThreadSummary[]>([]);
+  const [session, setSession] = useState<Session>();
   const [draft, setDraft] = useState("");
   const [mode, setMode] = useState("接続中");
   const [models, setModels] = useState<string[]>([]);
   const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(false);
+  const [partial, setPartial] = useState("");
   const [error, setError] = useState("");
+  const cancel = useRef<AbortController | null>(null);
   const history = useRef<HTMLDialogElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const messages = threads.find(t => t.id === id)?.messages ?? [];
+  const ready = mode === "デモモード" || Boolean(session?.account);
+
   useEffect(() => {
-    fetch(api + healthPath).then(r => r.json()).then(data => healthSchema.parse(data)).then(data => {
-      setMode(data.mode === "demo" ? "デモモード" : "Microsoft Foundry");
-      if (data.mode === "demo" && data.models) {
-        setModels(data.models);
-        setSelected(data.models[0]);
+    async function boot() {
+      const data = healthSchema.parse(await (await request(healthPath)).json());
+      if (data.mode === "demo") {
+        setMode("デモモード");
+        setModels(data.models ?? []);
+        setSelected(data.models?.[0] ?? "");
+      } else {
+        setMode("Microsoft Foundry");
+        const { connect } = await import("./lib/auth");
+        setSession(await connect());
       }
-    }).catch(() => setMode("未接続"));
+    }
+    boot().catch(() => {
+      setMode("未接続");
+      setError("接続できません。API とログイン設定を確認して再読み込みしてください。");
+    });
+    return () => cancel.current?.abort();
   }, []);
-  useEffect(() => { bottom.current?.scrollIntoView({block:"end"}); }, [id, messages.length, busy]);
-  function select(next = Date.now()) {
+  useEffect(() => { bottom.current?.scrollIntoView({block:"end"}); }, [id, messages.length, busy, partial]);
+
+  function select(next: string = crypto.randomUUID()) {
     setId(next);
     setDraft("");
     setError("");
     history.current?.close();
   }
+  function showError(e: unknown) {
+    setError(e instanceof ApiError ? e.message : "通信に失敗しました。再度お試しください。");
+  }
+  async function withHistory(operation: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try { await operation(); }
+    catch (err) { history.current?.close(); showError(err); }
+    finally { setBusy(false); }
+  }
+  function openHistory() {
+    return withHistory(async () => {
+      if (session) setSaved(summarySchema.array().parse(await (await request(threadsPath, session)).json()));
+      history.current?.showModal();
+    });
+  }
+  function restore(key: string) {
+    return withHistory(async () => {
+      if (session) {
+        const response = await request(threadsPath + "/" + key, session);
+        setThreads([threadSchema.parse(await response.json())]);
+      }
+      select(key);
+    });
+  }
+  function remove(key: string) {
+    return withHistory(async () => {
+      if (session) await request(threadsPath + "/" + key, session, {method:"DELETE"});
+      setSaved(old => old.filter(t => t.id !== key));
+      setThreads(old => old.filter(t => t.id !== key));
+      if (key === id) select();
+    });
+  }
   async function send(value: string) {
-    if (!value.trim() || busy) return;
-    const next: DisplayMessage[] = [...messages, {role:"user", content:value.trim()}];
-    const request = chatRequestSchema.safeParse({messages: next.slice(-maxMessages), model: selected || undefined});
-    if (!request.success) {
+    if (!value.trim() || busy || !ready) return;
+    const question: Message = {role:"user", content:value.trim()};
+    const next = [...messages, question];
+    const payload = chatRequestSchema.safeParse({
+      messages: session ? [question] : next.slice(-maxMessages),
+      threadId: session && messages.length ? id : undefined,
+      model: selected || undefined,
+    });
+    if (!payload.success) {
       setDraft(value);
       setError(invalidQuestion);
       return;
     }
-    function save(items: DisplayMessage[]) {
-      setThreads(old => [{id, messages: items}, ...old.filter(t => t.id !== id)].filter(t => t.messages.length));
+    function save(items: Message[], key = id) {
+      setThreads(old => [{id:key, messages:items}, ...(session ? [] : old.filter(t => t.id !== id))].filter(t => t.messages.length));
     }
+    const controller = new AbortController();
+    cancel.current = controller;
     save(next);
     setBusy(true);
     setError("");
     setDraft("");
     try {
-      const response = await fetch(api + chatPath, {
-        method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify(request.data),
-        signal: AbortSignal.timeout(60000),
-      });
-      const body: unknown = await response.json().catch(() => null);
-      const result = replySchema.safeParse(body);
-      if (!response.ok || !result.success) {
-        const failure = errorSchema.safeParse(body);
-        setError(failure.success ? failure.data.error : "回答を取得できませんでした。");
-        save(messages);
-        setDraft(value);
-        return;
-      }
-      const reply = result.data;
-      save([...next, {role:"assistant", content:reply.text, model:reply.model}]);
-    } catch {
+      const reply = await streamReply(payload.data, session, controller.signal, part => setPartial(old => old + part));
+      const key = reply.threadId ?? id;
+      save([...next, {role:"assistant", content:reply.text, model:reply.model}], key);
+      setId(key);
+    } catch (err) {
       save(messages);
       setDraft(value);
-      setError("API に接続できません。接続を確認して再送してください。");
-    } finally { setBusy(false); }
+      if (controller.signal.aborted) setError("回答を停止しました。質問を編集して再送できます。");
+      else showError(err);
+    } finally {
+      cancel.current = null;
+      setPartial("");
+      setBusy(false);
+    }
   }
+  const entries = session ? saved : threads.map(t => ({id:t.id, title:t.messages[0].content}));
   const empty = !messages.length;
   return <main className={empty ? "welcome" : "conversation"}>
     <header className="top">
       <div className="brand"><Mark/>Sora<span>Foundry Chat</span></div>
       <nav>
-        <Button label="履歴" variant="ghost" icon={<History size={18}/>} onClick={() => history.current?.showModal()} isDisabled={busy}/>
-        <Button label="新しいチャット" variant="secondary" icon={<Plus size={18}/>} onClick={() => select()} isDisabled={busy}/>
+        <Button label="履歴" variant="ghost" icon={<History size={18}/>} onClick={openHistory} isDisabled={busy || !ready}/>
+        <Button label="新しいチャット" variant="secondary" icon={<Plus size={18}/>} onClick={() => select()} isDisabled={busy || !ready}/>
+        {session?.account && <Button label="ログアウト" variant="ghost" isDisabled={busy}
+          onClick={() => { setThreads([]); setSaved([]); setDraft(""); void session.logout().catch(showError); }}/>}
       </nav>
     </header>
     {empty && <Landscape/>}
@@ -129,13 +182,20 @@ function App() {
             ? <Suspense fallback={<span>表示中…</span>}><Answer text={message.content}/></Suspense>
             : <p className="bubble">{message.content}</p>}
         </ChatMessage>)}
-        {busy && <div role="status">回答を準備しています…</div>}
+        {busy && cancel.current && <ChatMessage sender="assistant" name="Sora">
+          {partial ? <Suspense fallback={<span>受信中…</span>}><Answer text={partial}/></Suspense>
+            : <span role="status">回答を準備しています…</span>}
+        </ChatMessage>}
         <div ref={bottom}/>
       </div>}
       {error && <div role="alert">{error}</div>}
-      <div className="composer">
+      {session && !session.account && <div className="signin">
+        <p>ログインすると、自分の会話を保存して次回も続けられます。</p>
+        <Button label="Microsoft でログイン" onClick={() => void session.login().catch(showError)}/>
+      </div>}
+      {ready && <div className="composer">
         <ChatComposer elevation="none" key={id} value={draft} onChange={setDraft} placeholder="メッセージを入力…" onSubmit={send}
-          isDisabled={busy} footerActions={
+          isDisabled={busy} isStopShown={Boolean(cancel.current)} onStop={() => cancel.current?.abort()} footerActions={
             <div className="mode">
               <i/><span>{mode}</span>
               {models.length > 1 && <select aria-label="デモモデル" value={selected} disabled={busy}
@@ -144,8 +204,8 @@ function App() {
               </select>}
             </div>
           }/>
-      </div>
-      {empty && <div className="ideas">{ideas.map(([Icon, question]) =>
+      </div>}
+      {ready && empty && <div className="ideas">{ideas.map(([Icon, question]) =>
         <button key={question} onClick={() => send(question)}><Icon size={18}/>{question}<ArrowUpRight size={15}/></button>
       )}</div>}
       <small>{mode === "デモモード" ? "デモの回答はサンプルです。実モデルへの通信はありません。" : "機密情報や個人情報は入力しないでください。"}</small>
@@ -154,13 +214,11 @@ function App() {
       <div className="row"><h2>チャット履歴</h2>
         <Button label="閉じる" isIconOnly icon={<X size={18}/>} variant="ghost" onClick={() => history.current?.close()}/>
       </div>
-      <p>履歴はこのページを閉じるか、再読み込みすると消えます。</p>
-      {threads.map(t => <div key={t.id} className="row">
-        <button className="thread" onClick={() => select(t.id)}>{t.messages[0].content}</button>
-        <Button label="削除" isIconOnly variant="ghost" icon={<Trash2 size={16}/>} onClick={() => {
-          setThreads(threads.filter(other => other.id !== t.id));
-          if (t.id === id) select();
-        }}/>
+      <p>{session ? "ログイン中のアカウントに保存された会話です。" : "デモの履歴は再読み込みで消えます。"}</p>
+      {!entries.length && <p>まだ会話がありません。</p>}
+      {entries.map(t => <div key={t.id} className="row">
+        <button className="thread" disabled={busy} onClick={() => restore(t.id)}>{t.title}</button>
+        <Button label="削除" isDisabled={busy} isIconOnly variant="ghost" icon={<Trash2 size={16}/>} onClick={() => remove(t.id)}/>
       </div>)}
     </dialog>
   </main>;

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chatRequestSchema, errorSchema, healthSchema, maxLength, maxMessages, replySchema } from "../index";
+import { chatRequestSchema, errorSchema, healthSchema, maxLength, maxMessages, replySchema } from "../src/index";
 
 test("共有上限と OpenAPI の定義が一致する", async () => {
   const yaml = await Bun.file(import.meta.dir + "/../../api-specs/openapi.yaml").text();

@@ -1,0 +1,93 @@
+name: Sora
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test
+      - run: bun run build
+      - run: bunx e2e-web install chromium --with-deps
+      - run: bun run test:e2e
+      - run: bun run test:signin
+      - run: docker build -f apps/api/Dockerfile .
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.11.3
+          terraform_wrapper: false
+      - working-directory: infra
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -lockfile=readonly
+          terraform validate
+          terraform test
+
+  deploy:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.AZURE_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency: sora-release
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VITE_API_URL: ${{ vars.VITE_API_URL }}
+      VITE_ENTRA_TENANT_ID: ${{ vars.VITE_ENTRA_TENANT_ID }}
+      VITE_ENTRA_API_ID: ${{ vars.VITE_ENTRA_API_ID }}
+      VITE_ENTRA_SPA_ID: ${{ vars.VITE_ENTRA_SPA_ID }}
+      ACR_NAME: ${{ vars.ACR_NAME }}
+      ACR_HOST: ${{ vars.ACR_HOST }}
+      API_APP: ${{ vars.API_APP }}
+      RG: ${{ vars.AZURE_RESOURCE_GROUP }}
+      WEB_STORAGE: ${{ vars.WEB_STORAGE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+      - name: 公開用の画面と API をビルド
+        run: |
+          set -eu
+          : "${VITE_API_URL:?}" "${VITE_ENTRA_TENANT_ID:?}" "${VITE_ENTRA_API_ID:?}" "${VITE_ENTRA_SPA_ID:?}"
+          : "${ACR_NAME:?}" "${ACR_HOST:?}" "${API_APP:?}" "${RG:?}" "${WEB_STORAGE:?}"
+          bun install --frozen-lockfile
+          bun run build
+          docker build -f apps/api/Dockerfile -t "$ACR_HOST/chat-api:$GITHUB_SHA" .
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: API を更新
+        run: |
+          image="$ACR_HOST/chat-api:$GITHUB_SHA"
+          az acr login --name "$ACR_NAME"
+          docker push "$image"
+          az containerapp update -g "$RG" -n "$API_APP" --image "$image" -o none
+          echo "Terraform の api_tag を $GITHUB_SHA に同期してください。" >> "$GITHUB_STEP_SUMMARY"
+      - name: アセットを先に配置し、最後に HTML を切り替える
+        run: |
+          az storage blob upload-batch --account-name "$WEB_STORAGE" --auth-mode login -s apps/web/dist -d "\$web" --pattern 'assets/*' --overwrite -o none
+          az storage blob upload --account-name "$WEB_STORAGE" --auth-mode login -c "\$web" -n index.html -f apps/web/dist/index.html --content-type text/html --content-cache-control no-cache --overwrite -o none
