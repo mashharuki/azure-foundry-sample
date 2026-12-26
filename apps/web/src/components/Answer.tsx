@@ -1,6 +1,7 @@
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+// モデル出力を表示するときは生の HTML と外部画像を除外し、リンク先は HTTP と HTTPS に限定する。
 export default function Answer({ text }: { text: string }) {
   return (
     <div className="answer">

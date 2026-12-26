@@ -37,6 +37,7 @@ case "$*" in
   *) exit 2 ;;
 esac
 `,{mode:0o700});
+    // 一時ディレクトリの CLI を優先して、移行と削除の順序を events に記録する。
     const run = (command:string) => Bun.spawnSync(["bash","scripts/state.sh",command],{
       cwd:root, env:{PATH:root+":/usr/bin:/bin",SCENARIO:scenario},
     });

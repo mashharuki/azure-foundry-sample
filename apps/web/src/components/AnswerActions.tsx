@@ -5,12 +5,14 @@ export function AnswerActions({text, source}: {text:string; source?:string}) {
   const [state, setState] = useState<"ready" | "copied" | "manual">("ready");
   useEffect(() => {
     if (state !== "copied") return;
+    // 成功表示は短時間で元に戻す。会話を切り替えて部品が消える場合もタイマーを解除する。
     const timer = setTimeout(() => setState("ready"), 2500);
     return () => clearTimeout(timer);
   }, [state]);
 
   async function copy() {
     try {
+      // 画面の装飾を含めず、コードブロックや見出しを再利用できる Markdown 原文をコピーする。
       await navigator.clipboard.writeText(text);
       setState("copied");
     } catch {

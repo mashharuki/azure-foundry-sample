@@ -11,6 +11,7 @@ resource "azurerm_cosmosdb_account" "history" {
   offer_type                   = "Standard"
   kind                         = "GlobalDocumentDB"
   local_authentication_enabled = false
+  # 要求量に応じて利用するため、データベースやコンテナには固定のスループットを指定しない。
   capabilities { name = "EnableServerless" }
   consistency_policy { consistency_level = "Session" }
   geo_location {
@@ -19,6 +20,7 @@ resource "azurerm_cosmosdb_account" "history" {
   }
 }
 
+# API の cosmosHistory が参照する sora データベースと threads コンテナを用意する。
 resource "azurerm_cosmosdb_sql_database" "history" {
   name                = "sora"
   resource_group_name = var.resource_group
@@ -36,6 +38,7 @@ resource "azurerm_cosmosdb_sql_container" "threads" {
 }
 
 # Cosmos DB Built-in Data Contributor を API とローカル開発者に限定する。
+# 権限の範囲を会話コンテナに絞る。利用者ごとの分離は API が検証済みの owner を使って行う。
 resource "azurerm_cosmosdb_sql_role_assignment" "history" {
   for_each            = var.principals
   resource_group_name = var.resource_group
@@ -46,5 +49,6 @@ resource "azurerm_cosmosdb_sql_role_assignment" "history" {
 }
 
 output "endpoint" { value = azurerm_cosmosdb_account.history.endpoint }
+# 認証方式とパーティションキーは、ルートのモックテストで構成の意図を検証するために公開する。
 output "key_auth" { value = azurerm_cosmosdb_account.history.local_authentication_enabled }
 output "partition" { value = one(azurerm_cosmosdb_sql_container.threads.partition_key_paths) }

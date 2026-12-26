@@ -5,6 +5,7 @@ terraform {
   # Azure リソースを操作する AzureRM プロバイダーは 4.x 系を使う。
   # 実際に選ばれたバージョンは .terraform.lock.hcl に記録される。
   required_providers {
+    # リポジトリ変数は GitHub、アプリ登録は AzureAD、Azure リソースは AzureRM が管理する。
     github = {
       source  = "integrations/github"
       version = "~> 6.0"
@@ -35,6 +36,7 @@ provider "azurerm" {
   }
 }
 
+# アプリの登録先と Azure リソースの認証先がずれないよう、両プロバイダーに同じテナントを指定する。
 provider "azuread" {
   tenant_id = var.tenant_id
 }

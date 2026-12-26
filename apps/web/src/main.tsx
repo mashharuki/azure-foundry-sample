@@ -13,6 +13,7 @@ import type { Session } from "./lib/auth";
 import { ApiError, request, streamReply } from "./lib/requests";
 import "./css/style.css";
 
+// 初期画面では Markdown の描画処理を読み込まず、回答を表示するときに取得する。
 const Answer = lazy(() => import("./components/Answer"));
 const ideas = [
   [Cloud, "Azure の構成を教えて"],
@@ -45,6 +46,7 @@ function Landscape() {
 
 type Thread = { id: string; messages: Message[] };
 function App() {
+  // デモは全会話をタブ内に保持する。Azure 版は開いている会話の本文と履歴一覧の要約を別々に持つ。
   const [threads, setThreads] = useState<Thread[]>([]);
   const [id, setId] = useState(() => crypto.randomUUID() as string);
   const [saved, setSaved] = useState<ThreadSummary[]>([]);
@@ -56,6 +58,7 @@ function App() {
   const [models, setModels] = useState<string[]>([]);
   const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(false);
+  // 受信途中の回答は表示専用。停止や切断で途切れた本文を次の質問の文脈に含めない。
   const [partial, setPartial] = useState("");
   const [error, setError] = useState("");
   const cancel = useRef<AbortController | null>(null);
@@ -65,6 +68,7 @@ function App() {
   const ready = mode === "デモモード" || Boolean(session?.account);
 
   useEffect(() => {
+    // 接続先 API の動作モードを確認してから認証を初期化する。デモでは MSAL の読み込みも不要。
     async function boot() {
       const data = healthSchema.parse(await (await request(healthPath)).json());
       if (data.mode === "demo") {
@@ -85,6 +89,7 @@ function App() {
   }, []);
   useEffect(() => { bottom.current?.scrollIntoView({block:"end"}); }, [id, messages.length, busy, partial]);
 
+  // 会話を切り替えるときは下書きと添付を破棄し、別の会話に誤送信するのを防ぐ。
   function select(next: string = crypto.randomUUID()) {
     setAttachment(undefined);
     setAgent(false);
@@ -103,12 +108,14 @@ function App() {
     catch (err) { history.current?.close(); showError(err); }
     finally { setBusy(false); }
   }
+  // 別タブでの更新を反映するため、Azure 版では履歴を開くたびに最新の一覧を取得する。
   function openHistory() {
     return withHistory(async () => {
       if (session) setSaved(summarySchema.array().parse(await (await request(threadsPath, session)).json()));
       history.current?.showModal();
     });
   }
+  // 選択した会話だけ本文を取得する。読み込みに失敗した場合は現在の会話を維持する。
   function restore(key: string) {
     return withHistory(async () => {
       if (session) {
@@ -130,6 +137,8 @@ function App() {
     if (!value.trim() || busy || !ready) return;
     const question: Message = {role:"user", content:value.trim()};
     const next = [...messages, question];
+    // Azure 版は会話 ID と新しい質問を送り、過去の発言は API が復元する。
+    // デモは保存先がブラウザだけなので、送信する発言数をここで制限する。
     const payload = chatRequestSchema.safeParse({
       attachment, agent,
       messages: session ? [question] : next.slice(-maxMessages),
@@ -146,6 +155,7 @@ function App() {
     }
     const controller = new AbortController();
     cancel.current = controller;
+    // 応答を待つ間も質問を見せるため、先に画面に反映する。失敗時の復元用に元の messages を残す。
     save(next);
     setBusy(true);
     setError("");
@@ -153,10 +163,12 @@ function App() {
     try {
       const reply = await streamReply(payload.data, session, controller.signal, part => setPartial(old => old + part));
       setAttachment(undefined);
+      // Azure での初回保存後は、画面が仮に付けた ID を API が返した正式な ID に切り替える。
       const key = reply.threadId ?? id;
       save([...next, {role:"assistant", content:reply.text, model:reply.model, source:reply.source}], key);
       setId(key);
     } catch (err) {
+      // 停止や通信エラーでは会話を送信前に戻し、質問と添付は再送できる状態にする。
       save(messages);
       setDraft(value);
       if (controller.signal.aborted) setError("回答を停止しました。質問を編集して再送できます。");

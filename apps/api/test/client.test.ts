@@ -67,6 +67,7 @@ test("Foundry の UTF-8 と CRLF が分割されても差分を復元し、途�
     assert.equal(JSON.parse(String(options.body)).stream, true);
     return new Response(new ReadableStream({
       start(controller) {
+        // 日本語1文字の途中や改行の途中に通信の境界が来るケースを、1バイトずつ渡して再現する。
         for (const byte of new TextEncoder().encode(data + suffix)) controller.enqueue(Uint8Array.of(byte));
         controller.close();
       },
@@ -93,6 +94,7 @@ test("モデルの Tool Calling から実際の MCP 検索を経て回答生成�
   let count = 0;
   const result = await chat([{role:"user",content:"休館日は？"}], env, credential, async (_, request) => {
     const body = JSON.parse(String(request.body));
+    // モデルの通信だけを模擬する。最初にツール呼び出しを返し、次の要求に実際の MCP 検索結果が入るか調べる。
     if (++count === 1) {
       assert.equal(body.tools.length, 2);
       assert.equal(body.parallel_tool_calls,false);

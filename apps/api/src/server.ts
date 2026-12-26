@@ -4,6 +4,7 @@ import { entra } from "./lib/auth";
 import { credential } from "./lib/client";
 import { cosmosHistory } from "./lib/history";
 
+// Azure モードで必須値が欠けていたら、リクエストを受け付ける前に起動を止める。
 function required(name: string) {
   const value = Bun.env[name];
   if (!value) throw new Error(name + " が必要です。");
@@ -11,6 +12,7 @@ function required(name: string) {
 }
 const { CHAT_MODE, WEB_ORIGIN, PORT, HOST } = Bun.env;
 if (CHAT_MODE !== "demo" && CHAT_MODE !== "azure") throw new Error("CHAT_MODE must be demo or azure");
+// デモと Azure の切り替えは起動時に行う。ブラウザからの入力で認証の要否は変更できない。
 const server = Bun.serve({
   hostname: HOST ?? "127.0.0.1",
   port: Number(PORT ?? 3000),

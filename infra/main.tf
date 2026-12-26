@@ -34,6 +34,7 @@ resource "azurerm_cognitive_account" "foundry" {
 # Foundry 上で作業するためのプロジェクト。親の ID を参照するため、Terraform はアカウントを先に作成する。
 resource "azurerm_cognitive_account_project" "sample" {
   # 同じアカウントに対する並行作成は Azure で競合するため、モデルの作成後に実行する。
+  # 削除時は順序が逆になり、プロジェクトの削除後にモデルの削除へ進む。
   depends_on = [azurerm_cognitive_deployment.chat]
 
   name                 = "sample-project"
@@ -81,6 +82,7 @@ resource "azurerm_storage_account" "web" {
   allow_nested_items_to_be_public = false
 }
 
+# 静的サイトの有効化までを Terraform が担当する。index.html と assets はビルド後に配信する。
 resource "azurerm_storage_account_static_website" "web" {
   storage_account_id = azurerm_storage_account.web.id
   index_document     = "index.html"
@@ -93,6 +95,7 @@ resource "azurerm_role_assignment" "upload" {
   principal_id         = data.azurerm_client_config.current.object_id
 }
 
+# ここには API のイメージだけを格納する。管理者パスワードを発行せず、配信側と実行側に別々の権限を付ける。
 resource "azurerm_container_registry" "api" {
   name                = "sora${substr(sha256(var.subscription_id), 0, 14)}"
   resource_group_name = azurerm_resource_group.sample.name
@@ -133,6 +136,7 @@ resource "azurerm_container_app_environment" "api" {
   resource_group_name = azurerm_resource_group.sample.name
 }
 
+# 初回はレジストリが空なので API の作成を保留する。イメージの登録後に api_tag を指定して起動する。
 resource "azurerm_container_app" "api" {
   count                        = var.api_tag == "" ? 0 : 1
   name                         = "sora-api"
@@ -159,10 +163,12 @@ resource "azurerm_container_app" "api" {
     type         = "UserAssigned"
     identity_ids = [azurerm_user_assigned_identity.api.id]
   }
+  # コンテナの起動前にイメージを取得するため、Container Apps 側にも AcrPull 権限を持つ ID を指定する。
   registry {
     server   = azurerm_container_registry.api.login_server
     identity = azurerm_user_assigned_identity.api.id
   }
+  # 外部からの通信をコンテナの 3000 番に転送する。送信元 IP の制限と、API 内での利用者認証を併用する。
   ingress {
     external_enabled = true
     target_port      = 3000
@@ -177,6 +183,7 @@ resource "azurerm_container_app" "api" {
     }
   }
   template {
+    # 待機中はレプリカをゼロにできる。停止後の最初の質問にはコンテナの起動時間が加わる。
     min_replicas = 0
     max_replicas = 1
     container {
@@ -184,6 +191,7 @@ resource "azurerm_container_app" "api" {
       image  = "${azurerm_container_registry.api.login_server}/chat-api:${var.api_tag}"
       cpu    = 0.25
       memory = "0.5Gi"
+      # ローカル起動用の出力と同じ設定を、キーごとに Container Apps の環境変数に展開する。
       dynamic "env" {
         for_each = local.api_environment
         content {
@@ -272,12 +280,14 @@ resource "azuread_application" "spa" {
   }
 }
 
+# アプリ登録に対応するテナント内の実体を作る。リソースグループの外にあるため、これも Terraform で管理する。
 resource "azuread_service_principal" "chat" {
   for_each  = { api = azuread_application.api.client_id, spa = azuread_application.spa.client_id }
   client_id = each.value
   owners    = local.owners
 }
 
+# この SPA が利用する chat.access スコープを事前承認する。API 側でもトークンの azp と scp を検証する。
 resource "azuread_application_pre_authorized" "spa" {
   depends_on           = [azuread_application_identifier_uri.api, azuread_service_principal.chat]
   application_id       = azuread_application.api.id
@@ -332,6 +342,7 @@ resource "azurerm_user_assigned_identity" "github" {
   resource_group_name = azurerm_resource_group.sample.name
 }
 
+# GitHub が発行する OIDC トークンの発行元・宛先・subject を照合し、指定した main ブランチを信頼する。
 resource "azurerm_federated_identity_credential" "main" {
   count     = local.github_enabled ? 1 : 0
   name      = "github-main"
@@ -341,6 +352,7 @@ resource "azurerm_federated_identity_credential" "main" {
   subject   = var.github_subject
 }
 
+# 配信に必要な権限を、イメージの登録先と静的ファイルの保存先にそれぞれ限定する。
 resource "azurerm_role_assignment" "publish" {
   for_each = local.github_enabled ? {
     AcrPush                         = azurerm_container_registry.api.id

@@ -50,6 +50,7 @@ test("回答の途中で停止すると、未完成の会話は履歴に残ら�
   await expect(screen.getByRole("dialog")).toContainText("まだ会話がありません");
 });
 
+// 回答本文に加え、参照元の表示と次の質問に添付が残っていないことも確認する。
 test("資料の検索結果と参照元を表示し、回答をコピーする", async ({ app, screen }) => {
   await app.open("/");
   await screen.getByRole("button","資料を添付").setInputFiles("tests/fixtures/library.md");

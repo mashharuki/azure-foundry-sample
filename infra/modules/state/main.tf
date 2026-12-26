@@ -14,6 +14,7 @@ resource "azurerm_storage_account" "state" {
   shared_access_key_enabled       = false
   allow_nested_items_to_be_public = false
   blob_properties {
+    # 更新前の state を追跡できるようにする。保存先ごと削除すると過去のバージョンも利用できなくなる。
     versioning_enabled = true
   }
 }
@@ -25,6 +26,8 @@ resource "azurerm_storage_container" "state" {
   container_access_type = "private"
 }
 
+# Terraform 実行者が state を読み書きし、更新中に Blob をロックできるようにする。
+# Web アプリや GitHub の配信用 ID にはこの権限を付与しない。
 resource "azurerm_role_assignment" "state" {
   scope                = azurerm_storage_container.state.id
   role_definition_name = "Storage Blob Data Contributor"

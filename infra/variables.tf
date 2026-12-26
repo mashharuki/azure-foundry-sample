@@ -38,6 +38,7 @@ variable "model" {
 }
 
 # 初回は空にしてレジストリを先に作成する。イメージ登録後にタグを設定する。
+# 運用中に空へ戻すと API が削除対象になる。CD 配信後は次の適用前に配信したコミット SHA に合わせる。
 variable "api_tag" {
   type    = string
   default = ""
@@ -64,6 +65,7 @@ variable "foundry_prefix" {
 }
 
 # 信頼するリポジトリの main ブランチだけを指定する。未指定なら CD 用の ID と権限は作らない。
+# 所有者とリポジトリ名は Actions 変数の登録先にも使う。削除が終わるまで構築時の値を維持する。
 variable "github_subject" {
   type    = string
   default = ""

@@ -25,6 +25,7 @@ test("署名と発行元、API、テナント、SPA、ユーザー、権限、�
   expect(await check({}, (await generateKeyPair("RS256")).privateKey)).toBeNull();
 });
 
+// 会話 ID が同じでも所有者が異なれば別のデータとして扱う。Cosmos DB のパーティション分離をメモリ上で再現する。
 function fixture() {
   const rows = new Map<string, Thread>();
   const history: HistoryStore = {
@@ -44,6 +45,7 @@ function fixture() {
   return { history, authenticate: async (req: Request) => req.headers.get("authorization") };
 }
 function request(owner = "", path = "/api/chat", method = "POST", threadId?: string) {
+  // 過去の発言を意図的に混ぜ、推論に使われるのが本人の保存履歴と最後の質問だけであることを確認する。
   const messages = [{role:"user",content:"偽の履歴"}, {role:"assistant",content:"偽の回答"}, {role:"user",content:"質問"}];
   return new Request(origin + path, {
     method, headers: {Authorization:owner, "Content-Type":"application/json", Accept:"text/event-stream"},

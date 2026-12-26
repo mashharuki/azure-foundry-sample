@@ -24,6 +24,7 @@ h1 {font-size:clamp(24px,3vw,40px);font-weight:650;letter-spacing:-.04em;line-he
 .ideas svg {color:#256dea}
 .ideas svg:last-child {color:#819abb}
 small {align-self:center;color:#566982;font-size:12px;margin:18px 0}
+/* 履歴が長くても入力欄を画面内に残す。中央の領域を縮められるようにし、会話部分だけをスクロールさせる。 */
 .conversation .center {min-height:0;flex:1}
 .timeline {overflow:auto;display:flex;flex-direction:column;gap:24px;padding:18px 8px;flex:1;margin-bottom:16px}
 .timeline>* {flex-shrink:0}
@@ -73,6 +74,7 @@ h2 {font-size:20px;font-weight:bold}
 .answer blockquote { padding: .4em 1em; border-left: 3px solid #68a2ee; color: #43607d }
 .answer a { color: #155bbf; text-decoration: underline }
 .answer code { font: .9em/1.6 ui-monospace, monospace; background: #e8f0fa; padding: .15em .32em; border-radius: 4px }
+/* 長いコードや横に広い表はその要素の中でスクロールさせ、スマホで画面全体が横に広がるのを防ぐ。 */
 .answer pre, .table-scroll { max-width: min(670px, 75vw); overflow-x: auto }
 .answer pre { white-space: pre; padding: 14px; color: #f6faff; background: #152b47; border-radius: 12px }
 .answer pre code { background: transparent; padding: 0; color: inherit }

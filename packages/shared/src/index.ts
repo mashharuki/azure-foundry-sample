@@ -12,6 +12,7 @@ export const messageSchema = z.object({
   content: text,
 }) satisfies z.ZodType<Message>;
 
+// 日本語などは文字数と UTF-8 のバイト数が異なる。送信前と API の両方で同じ上限を使う。
 export const maxFileBytes = 32 * 1024;
 export const attachmentSchema = z.object({
   name: z.string().max(100).regex(/^[^/\\\x00-\x1f]+\.(txt|md)$/i),
@@ -53,6 +54,7 @@ export const summarySchema = z.object({
 export const threadSchema = summarySchema.extend({
   messages: z.array(messageSchema.extend({source: z.string().optional(), model: z.string().optional()})),
 }) satisfies z.ZodType<Thread>;
+// type を先に判定し、表示用の差分・確定した回答・エラーにそれぞれ必要な値を検証する。
 export const eventSchema = z.discriminatedUnion("type", [
   z.object({type: z.literal("delta"), text: z.string()}),
   z.object({type: z.literal("done"), reply: replySchema}),
@@ -72,10 +74,12 @@ export async function* readSse(body: ReadableStream<Uint8Array>) {
       while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
         const lines = buffer.slice(0, boundary.index).split(/\r?\n/);
         buffer = buffer.slice(boundary.index + boundary[0].length);
+        // 複数の data 行は改行でつなぐ。コメント行や空の通知は JSON として解析しない。
         const data = lines.filter(line => line.startsWith("data:")).map(line => line.slice(5).trimStart());
         if (data.length) yield data.join("\n");
       }
       if (done) return;
+      // イベントの区切りが届かない場合に、未処理の文字列が際限なく増えるのを防ぐ。
       if (buffer.length > 262144) throw new Error("SSE event too large");
     }
   } finally {

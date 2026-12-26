@@ -17,11 +17,14 @@ export function ChatTools({disabled, agent, attachment, toggle, attach, error, l
   const input = useRef<HTMLInputElement>(null);
   async function select(file?: File) {
     if (!file) return;
+    // 読み込み中は送信と会話切り替えを止め、別の会話に添付が混ざるのを防ぐ。
     loading(true);
     error("");
     try {
+      // 読み込み前にバイト数を制限する。UTF-8 として復元できない場合も文字化けしたまま送信しない。
       if (file.size > maxFileBytes) throw new Error();
       const text = new TextDecoder("utf-8", {fatal:true}).decode(await file.arrayBuffer());
+      // この時点では画面に保持するだけ。質問の送信時に本文と名前をまとめて API に渡す。
       attach(attachmentSchema.parse({name:file.name, text}));
     } catch {
       error("32 KiB 以内で、本文のある UTF-8 の .txt / .md を選んでください。");

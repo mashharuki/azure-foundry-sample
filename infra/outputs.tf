@@ -10,6 +10,7 @@ output "deployment" {
   value = azurerm_cognitive_deployment.chat.name
 }
 
+# Azure CLI のログインには短いレジストリ名、Docker のタグには完全なホスト名を使う。
 output "registry" {
   value = azurerm_container_registry.api.name
 }
@@ -22,6 +23,7 @@ output "web_storage" {
 output "web_url" {
   value = azurerm_storage_account.web.primary_web_endpoint
 }
+# 初回構築では API がまだ存在しない。one は空のリストに対して null を返すため、未作成でも参照できる。
 output "api_url" {
   value = one([for app in azurerm_container_app.api : "https://${app.ingress[0].fqdn}"])
 }
@@ -35,6 +37,7 @@ output "api_environment" {
 }
 
 locals {
+  # Vite はこれらの値をビルド時に公開ファイルへ埋め込む。トークンやシークレットを追加しない。
   web_environment = {
     VITE_ENTRA_TENANT_ID = var.tenant_id
     VITE_ENTRA_SPA_ID    = azuread_application.spa.client_id
@@ -47,6 +50,7 @@ output "web_environment" {
 
 # CD で使う GitHub Actions Variables。トークンやパスワードは出力しない。
 locals {
+  # OIDC を使わない場合と API 作成前は空のマップを返し、GitHub の変数を作成しない。
   github_variables = local.github_enabled && var.api_tag != "" ? merge(local.web_environment, {
     AZURE_DEPLOY_ENABLED  = tostring(var.github_deploy_enabled)
     AZURE_CLIENT_ID       = azurerm_user_assigned_identity.github[0].client_id

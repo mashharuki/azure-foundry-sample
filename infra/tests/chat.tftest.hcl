@@ -16,6 +16,7 @@ variables {
   github_deploy_enabled = false
 }
 
+# イメージ登録前の初回構築を再現する。公開サイトと state が同じ保存先になっていないことも確認する。
 run "bootstrap" {
   command = plan
   assert {
@@ -32,6 +33,7 @@ run "bootstrap" {
   }
 }
 
+# GitHub の数値 ID を含む subject から登録先を取り出し、配信は明示的に有効にするまで停止しておく。
 run "release" {
   command = plan
   variables {
