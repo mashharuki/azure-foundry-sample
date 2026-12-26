@@ -76,6 +76,11 @@ components:
       required: [mode]
       properties:
         mode: { type: string, enum: [demo, azure] }
+        models:
+          description: 選択可能なモデル。先頭が既定。
+          type: array
+          minItems: 1
+          items: { type: string, minLength: 1 }
     Message:
       type: object
       required: [role, content]
@@ -86,6 +91,10 @@ components:
       type: object
       required: [messages]
       properties:
+        model:
+          description: /health が返したモデル名。省略時は既定モデルを使用。
+          type: string
+          minLength: 1
         messages:
           description: user から交互に並ぶ過去5往復までの会話と、末尾の user の質問
           type: array

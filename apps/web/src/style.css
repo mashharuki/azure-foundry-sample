@@ -46,3 +46,36 @@ h2 {font-size:20px;font-weight:bold}
   .intro svg {width:60px;height:60px}
   h1 {margin:8px 0 22px}
 }
+
+:root { color-scheme: light }
+.mode select {
+  appearance: auto;
+  background: #eef5ff;
+  color: #204778;
+  border-radius: 8px;
+  padding: 5px 8px;
+  font: inherit;
+  cursor: pointer;
+}
+.answer { line-height: 1.8; overflow-wrap: anywhere; white-space: normal; min-width: 0; }
+.answer > * + * { margin-top: .8em }
+.answer :is(h1,h2,h3,h4,h5,h6) { font-size: 1.08em; font-weight: 700; line-height: 1.5; margin: 1.25em 0 .45em; letter-spacing: normal }
+.answer h1 { font-size: 1.36em }
+.answer h2 { font-size: 1.2em }
+.answer > :first-child { margin-top: 0 }
+.answer strong { font-weight: 700 }
+.answer em { font-style: italic }
+.answer ul, .answer ol { padding-inline-start: 1.5em; list-style: disc }
+.answer ol { list-style: decimal }
+.answer li { display: list-item; margin-block: .2em }
+.answer li::marker { color: #2863c3 }
+.answer hr { border: 0; border-top: 1px solid #ccdbea; margin-block: 1.1em }
+.answer blockquote { padding: .4em 1em; border-left: 3px solid #68a2ee; color: #43607d }
+.answer a { color: #155bbf; text-decoration: underline }
+.answer code { font: .9em/1.6 ui-monospace, monospace; background: #e8f0fa; padding: .15em .32em; border-radius: 4px }
+.answer pre, .table-scroll { max-width: min(670px, 75vw); overflow-x: auto }
+.answer pre { white-space: pre; padding: 14px; color: #f6faff; background: #152b47; border-radius: 12px }
+.answer pre code { background: transparent; padding: 0; color: inherit }
+.answer table { border-collapse: collapse }
+.answer th, .answer td { padding: .4em .75em; border: 1px solid #c6d9ee }
+.answer th { font-weight: 600; background: #edf5ff }

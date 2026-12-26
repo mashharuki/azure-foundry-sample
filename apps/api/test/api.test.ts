@@ -36,3 +36,19 @@ test("上流の利用制限をクライアントに通知する", async () => {
   const api = createApi(origin, async () => { throw new InferenceError(429); });
   expect((await api(post([message]))).status).toBe(429);
 });
+
+test("既定モデルを維持し、登録外のモデル指定では推論しない", async () => {
+  const calls: string[] = [];
+  const api = createApi(origin, async (_, deployment) => {
+    calls.push(deployment);
+    return { text: "回答", model: deployment };
+  }, { primary: "one", secondary: "two" });
+  for (const model of [undefined, "secondary", "__proto__", "unlisted"]) {
+    const req = post([message]);
+    const res = await api(new Request(req.url, {
+      method: "POST", headers: req.headers, body: JSON.stringify({ messages: [message], model }),
+    }));
+    expect(res.status).toBe(!model || model === "secondary" ? 200 : 400);
+  }
+  expect(calls).toEqual(["one", "two"]);
+});

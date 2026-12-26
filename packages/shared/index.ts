@@ -14,6 +14,7 @@ export const messageSchema = z.object({
 
 // 複数ターンを許可しつつ、最後の発言は必ずユーザーの質問にする。
 export const chatRequestSchema = z.object({
+  model: z.string().min(1).optional(),
   messages: z.array(messageSchema).min(1).max(maxMessages).refine(messages =>
     messages.length % 2 === 1 &&
     messages.every((message, i) => message.role === (i % 2 ? "assistant" : "user"))
@@ -26,6 +27,7 @@ export const replySchema = z.object({
 }) satisfies z.ZodType<Reply>;
 
 export const healthSchema = z.object({
+  models: z.array(z.string().min(1)).min(1).optional(),
   mode: z.enum(["demo", "azure"]),
 }) satisfies z.ZodType<Health>;
 

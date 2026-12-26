@@ -1,6 +1,6 @@
 import { chatRequestSchema, errorSchema, healthSchema, invalidQuestion, maxMessages, replySchema } from "shared";
 import { createRoot } from "react-dom/client";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ChatComposer, ChatMessage } from "@astryxdesign/core/Chat";
 import { Button } from "@astryxdesign/core/Button";
 import { Cloud, Code2, Layers3, Plus, ArrowUpRight, History, X, Trash2 } from "lucide-react";
@@ -9,6 +9,7 @@ import "@astryxdesign/core/reset.css";
 import "@astryxdesign/core/astryx.css";
 import "./style.css";
 
+const Answer = lazy(() => import("./Answer"));
 const api = import.meta.env.VITE_API_URL ?? "";
 const ideas = [
   [Cloud, "Azure の構成を教えて"],
@@ -39,21 +40,28 @@ function Landscape() {
   </svg>;
 }
 
-type Thread = { id: number; messages: Message[] };
+type DisplayMessage = Message & { model?: string };
+type Thread = { id: number; messages: DisplayMessage[] };
 function App() {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [id, setId] = useState(0);
   const [draft, setDraft] = useState("");
   const [mode, setMode] = useState("接続中");
+  const [models, setModels] = useState<string[]>([]);
+  const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const history = useRef<HTMLDialogElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const messages = threads.find(t => t.id === id)?.messages ?? [];
   useEffect(() => {
-    fetch(api + healthPath).then(r => r.json()).then(data => healthSchema.parse(data)).then(data =>
-      setMode(data.mode === "demo" ? "デモモード" : "Microsoft Foundry")
-    ).catch(() => setMode("未接続"));
+    fetch(api + healthPath).then(r => r.json()).then(data => healthSchema.parse(data)).then(data => {
+      setMode(data.mode === "demo" ? "デモモード" : "Microsoft Foundry");
+      if (data.mode === "demo" && data.models) {
+        setModels(data.models);
+        setSelected(data.models[0]);
+      }
+    }).catch(() => setMode("未接続"));
   }, []);
   useEffect(() => { bottom.current?.scrollIntoView({block:"end"}); }, [id, messages.length, busy]);
   function select(next = Date.now()) {
@@ -64,14 +72,14 @@ function App() {
   }
   async function send(value: string) {
     if (!value.trim() || busy) return;
-    const next: Message[] = [...messages, {role:"user", content:value.trim()}];
-    const request = chatRequestSchema.safeParse({messages: next.slice(-maxMessages)});
+    const next: DisplayMessage[] = [...messages, {role:"user", content:value.trim()}];
+    const request = chatRequestSchema.safeParse({messages: next.slice(-maxMessages), model: selected || undefined});
     if (!request.success) {
       setDraft(value);
       setError(invalidQuestion);
       return;
     }
-    function save(items: Message[]) {
+    function save(items: DisplayMessage[]) {
       setThreads(old => [{id, messages: items}, ...old.filter(t => t.id !== id)].filter(t => t.messages.length));
     }
     save(next);
@@ -94,8 +102,7 @@ function App() {
         return;
       }
       const reply = result.data;
-      save([...next, {role:"assistant", content:reply.text}]);
-      setMode(reply.model === "demo" ? "デモモード" : reply.model);
+      save([...next, {role:"assistant", content:reply.text, model:reply.model}]);
     } catch {
       save(messages);
       setDraft(value);
@@ -117,8 +124,10 @@ function App() {
         <Mark/><h1>今日は何を話しましょう？</h1>
       </div> : <div className="timeline" role="log" aria-label="会話">
         {messages.map((message,i) => <ChatMessage key={i} sender={message.role}
-          name={message.role === "assistant" ? "Sora" : "あなた"}>
-          <p className="bubble">{message.content}</p>
+          name={message.role === "assistant" ? <span>Sora · <span>{message.model}</span></span> : "あなた"}>
+          {message.role === "assistant"
+            ? <Suspense fallback={<span>表示中…</span>}><Answer text={message.content}/></Suspense>
+            : <p className="bubble">{message.content}</p>}
         </ChatMessage>)}
         {busy && <div role="status">回答を準備しています…</div>}
         <div ref={bottom}/>
@@ -126,12 +135,20 @@ function App() {
       {error && <div role="alert">{error}</div>}
       <div className="composer">
         <ChatComposer elevation="none" key={id} value={draft} onChange={setDraft} placeholder="メッセージを入力…" onSubmit={send}
-          isDisabled={busy} footerActions={<span className="mode"><i/>{mode}</span>}/>
+          isDisabled={busy} footerActions={
+            <div className="mode">
+              <i/><span>{mode}</span>
+              {models.length > 1 && <select aria-label="デモモデル" value={selected} disabled={busy}
+                onChange={event => setSelected(event.target.value)}>
+                {models.map(model => <option key={model} value={model}>{model}</option>)}
+              </select>}
+            </div>
+          }/>
       </div>
       {empty && <div className="ideas">{ideas.map(([Icon, question]) =>
         <button key={question} onClick={() => send(question)}><Icon size={18}/>{question}<ArrowUpRight size={15}/></button>
       )}</div>}
-      <small>{mode === "デモモード" ? "デモではサンプルの回答を表示します。" : "機密情報や個人情報は入力しないでください。"}</small>
+      <small>{mode === "デモモード" ? "デモの回答はサンプルです。実モデルへの通信はありません。" : "機密情報や個人情報は入力しないでください。"}</small>
     </section>
     <dialog ref={history} aria-label="チャット履歴">
       <div className="row"><h2>チャット履歴</h2>

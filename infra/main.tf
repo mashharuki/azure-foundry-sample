@@ -3,7 +3,7 @@ data "azurerm_client_config" "current" {}
 
 locals {
   # サブドメインの重複を避けるため、サブスクリプション ID から毎回同じ12文字の接尾辞を作る。
-  account_name = "foundry-sample-${substr(sha256(var.subscription_id), 0, 12)}"
+  account_name = "${var.foundry_prefix}-${substr(sha256(var.subscription_id), 0, 12)}"
 }
 
 # 検証用リソースを専用グループにまとめる。グループごと削除できるよう、共有リソースは入れない。
@@ -33,6 +33,9 @@ resource "azurerm_cognitive_account" "foundry" {
 
 # Foundry 上で作業するためのプロジェクト。親の ID を参照するため、Terraform はアカウントを先に作成する。
 resource "azurerm_cognitive_account_project" "sample" {
+  # 同じアカウントに対する並行作成は Azure で競合するため、モデルの作成後に実行する。
+  depends_on = [azurerm_cognitive_deployment.chat]
+
   name                 = "sample-project"
   cognitive_account_id = azurerm_cognitive_account.foundry.id
   location             = azurerm_cognitive_account.foundry.location
@@ -120,6 +123,11 @@ resource "azurerm_role_assignment" "api_inference" {
 }
 
 resource "azurerm_container_app_environment" "api" {
+  # Azure が既定で追加する従量課金プロファイルを構成にも明記する。
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption"
+  }
   name                = "cae-sora"
   location            = var.location
   resource_group_name = azurerm_resource_group.sample.name
@@ -131,6 +139,7 @@ resource "azurerm_container_app" "api" {
   resource_group_name          = azurerm_resource_group.sample.name
   container_app_environment_id = azurerm_container_app_environment.api.id
   revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
   depends_on = [azurerm_role_assignment.pull, azurerm_role_assignment.api_inference,
   azurerm_cognitive_deployment.chat, azurerm_storage_account_static_website.web]
 

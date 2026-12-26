@@ -21,3 +21,21 @@ test("入力欄から連続して質問し、文脈が渡る", async ({ app, scr
     await expect(screen.getByLabel("会話")).toContainText(turn + "回目の返信");
   }
 });
+
+test("Markdown の見出しを描画し、デモモデルを会話の途中で切り替える", async ({ app, screen }) => {
+  await app.open("/");
+  const selector = screen.getByRole("combobox", "デモモデル");
+  await expect(selector).toBeVisible();
+  await screen.getByRole("button", "React と Vite の役割は？").tap();
+  await expect(screen.getByRole("heading", "React と Vite の役割")).toBeVisible();
+  await expect(screen.getByLabel("会話")).not.toContainText("**React**");
+  await selector.selectOption("gpt-oss-120b");
+  const input = screen.getByRole("textbox");
+  await input.fill("**質問**");
+  await input.press("Enter");
+  await expect(screen.getByText("**質問**", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("heading", "要点まとめ")).toBeVisible();
+  await expect(screen.getByText("gpt-4.1-mini (デモ)")).toBeVisible();
+  await expect(screen.getByText("gpt-oss-120b (デモ)")).toBeVisible();
+  await app.screenshot("markdown-switch");
+});

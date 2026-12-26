@@ -46,6 +46,8 @@ export interface components {
         Health: {
             /** @enum {string} */
             mode: "demo" | "azure";
+            /** @description 選択可能なモデル。先頭が既定。 */
+            models?: string[];
         };
         Message: {
             /** @enum {string} */
@@ -63,6 +65,8 @@ export interface components {
          *     }
          */
         ChatRequest: {
+            /** @description /health が返したモデル名。省略時は既定モデルを使用。 */
+            model?: string;
             /** @description user から交互に並ぶ過去5往復までの会話と、末尾の user の質問 */
             messages: components["schemas"]["Message"][];
         };

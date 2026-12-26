@@ -52,3 +52,13 @@ variable "client_ipv4" {
     error_message = "IPv4 アドレスのみを指定してください。"
   }
 }
+
+# 同名のアカウントが論理削除中なら、構築前に別の接頭辞を選ぶ。
+variable "foundry_prefix" {
+  type    = string
+  default = "foundry-sample"
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{0,48}[a-z0-9]$", var.foundry_prefix))
+    error_message = "英小文字で始まり英数字で終わる、2〜50文字の接頭辞を指定してください。"
+  }
+}

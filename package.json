@@ -12,9 +12,10 @@
     "web": "bun run --cwd apps/web dev",
     "build": "bun run --cwd apps/web build",
     "start": "bun run --cwd apps/api start",
-    "typecheck": "bun run api:check && bun run --filter '*' typecheck && bun --bun tsc --noEmit --skipLibCheck --module Preserve --target es2022 --strict tests/*.ts e2e.config.ts",
+    "typecheck": "bun run api:check && bun run --filter '*' typecheck && bun --bun tsc --noEmit --skipLibCheck --module Preserve --target es2022 --strict tests/*.ts e2e*.config.ts",
     "test": "bun test",
     "test:e2e": "E2E_TELEMETRY_DISABLED=1 e2e run",
+    "test:azure": "E2E_TELEMETRY_DISABLED=1 e2e run --config e2e.azure.config.ts --retries 0 --assertion-timeout 60000 --max-duration 130000",
     "dev:e2e": "PORT=3017 WEB_ORIGIN=http://127.0.0.1:5187 CHAT_MODE=demo bun run --parallel api web"
   },
   "devDependencies": {
