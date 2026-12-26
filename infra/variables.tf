@@ -1,0 +1,38 @@
+# terraform.tfvars で構築先を指定する。
+# subscription_id はリソースの作成先、tenant_id は認証先の Entra テナント。
+variable "subscription_id" {
+  type = string
+}
+
+# テナントID は Azure CLI のログイン先と同じである必要がある。
+# Terraform はこのテナントに対して認証し、リソースを作成する。
+variable "tenant_id" {
+  type = string
+}
+
+# リージョンを変えるときは、下のモデルと SKU が使えるか、利用枠が残っているかを確認する。
+variable "location" {
+  type    = string
+  default = "japaneast"
+}
+
+# name と version で Azure が提供するモデルを選ぶ。deployment はアプリが呼び出す名前。
+# 例：gpt-4.1-mini を sample-chat という名前で公開する。
+variable "model" {
+  type = object({
+    name       = string
+    version    = string
+    deployment = string
+    sku        = string
+    capacity   = number
+  })
+  default = {
+    name       = "gpt-4.1-mini"
+    version    = "2025-04-14"
+    deployment = "sample-chat"
+    # GlobalStandard は従量課金で、推論が日本国外で処理される場合がある。
+    # capacity は処理能力の割り当て量。料金の上限は設定しない。
+    sku      = "GlobalStandard"
+    capacity = 1
+  }
+}

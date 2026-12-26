@@ -1,0 +1,10 @@
+.serena/
+.terraform/
+*.tfstate*
+*.tfvars
+*.tfvars.json
+*.tfplan
+crash*.log
+.env*
+!.env.example
+node_modules/
