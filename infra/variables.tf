@@ -36,3 +36,19 @@ variable "model" {
     capacity = 1
   }
 }
+
+# 初回は空にしてレジストリを先に作成する。イメージ登録後にタグを設定する。
+variable "api_tag" {
+  type    = string
+  default = ""
+}
+
+# 公開 API を利用できるクライアントのグローバル IPv4 アドレス（1台分）。
+variable "client_ipv4" {
+  type    = string
+  default = ""
+  validation {
+    condition     = var.client_ipv4 == "" || can(cidrnetmask("${var.client_ipv4}/32"))
+    error_message = "IPv4 アドレスのみを指定してください。"
+  }
+}

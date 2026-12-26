@@ -7,7 +7,7 @@ Azure 上に Terraform で検証環境を作り、アプリから Microsoft Foun
 - リポジトリ全体に適用する。説明と手順は日本語で書き、製品名、コード識別子、コマンドは原表記を保つ。
 - 最初に README、対象ディレクトリの指示、既存の設定と Git 差分を確認する。ユーザーの作業を保持し、変更は検証に必要な範囲に絞る。
 - 実装前に「何を試すか」「どの入力で何を観測すれば成功か」を決める。例えば、合成データを1件送信し、指定したデプロイから空でない応答を取得できるかを調べる。
-- 初回の配置候補は Terraform が `infra/`、アプリが `app/`。既存構成があればそれに従う。言語や SDK は検証内容に合わせて選び、採用理由と実行バージョンを README に残す。
+- Terraform は `infra/`、静的サイトは `apps/web/`、コンテナ API は `apps/api/`、共通パッケージは `packages/` に置く。既存構成があればそれに従う。言語や SDK は検証内容に合わせて選び、採用理由と実行バージョンを README に残す。
 - まず最小構成で一往復を確認する。検索、エージェント、永続化、監視などは検証に必要なものだけ追加する。
 
 ## Azure と Terraform
@@ -39,7 +39,7 @@ terraform validate
 
 初期化には provider やモジュールの取得が必要な場合がある。実環境の差分は対象 backend で通常の `terraform init` を行い、環境に対応する変数で `terraform plan` を実行して確認する。静的検証だけでデプロイ成功と判断しない。
 
-**アプリ** は TypeScript と Bun を使い、依存関係を `app/bun.lock` で管理する。リポジトリ直下で `bun install --cwd app --frozen-lockfile` を実行し、変更後は `bun run --cwd app typecheck` と `bun test --cwd app` で検証する。通常のテストは Foundry 呼び出しをモックし、正常応答、設定不足、認証失敗、レート制限、タイムアウトを変更範囲に応じて検証する。再試行回数と待ち時間に上限を設ける。
+**アプリ** は TypeScript と Bun を使い、依存関係を `bun.lock` で管理する。リポジトリ直下で `bun install --frozen-lockfile` を実行し、変更後は `bun run typecheck` と `bun test` で検証する。API 契約は `packages/api-specs/openapi.yaml` を変更して `bun run api:generate` で生成する。画面変更時は `bun run build` と `bun run test:e2e` を実行する。通常のテストは Foundry 呼び出しをモックし、正常応答、設定不足、認証失敗、レート制限、タイムアウトを変更範囲に応じて検証する。再試行回数と待ち時間に上限を設ける。
 
 **実モデルでの検証** は通常のテストから分離する。リクエスト数と出力トークン数を制限し、応答の形式や必須項目で判定する。生成文の完全一致は求めない。モデルのバージョン、設定、判定結果、取得できた使用量を記録する。
 

@@ -1,80 +1,118 @@
-# Azure + Terraform + Microsoft Foundry
+# Sora · Microsoft Foundry チャット
 
-ローカルの TypeScript CLI から Foundry に質問を1件送り、回答を標準出力、モデル名と合計トークン数を標準エラーに表示します。以下のコマンドはリポジトリ直下で Bash または zsh を使って実行します。
+React と [Astryx](https://astryx.atmeta.com/components) のチャット画面を Vite でビルドし、Azure Blob Storage の静的 Web サイトとして配信します。ブラウザから Azure Container Apps の Bun API を呼び、API がマネージド ID で Foundry に接続します。
 
-## 構築済みの環境で試す
+![システム構成図](docs/architecture.png)
 
-Azure CLI で構築時と同じユーザーにログインし、`app/.env` がある状態で実行します。別の端末では依存関係を `bun install --cwd app --frozen-lockfile` でインストールし、下記の手順で設定を用意してください。
+[draw.io で編集する図](docs/architecture.drawio) · アイコンは draw.io の Azure ライブラリと [Devicon](https://devicon.dev/) を使用。
+
+## ローカルで試す
+
+Bun 1.3.13 を使い、リポジトリ直下で実行します。初期モードは固定応答で、Azure の認証や課金は発生しません。
 
 ```sh
-bun run --cwd app start "Terraform の役割を一文で教えてください"
+bun install --frozen-lockfile
+bun run dev
 ```
 
-質問を省略すると桜について尋ねます。1回の起動につき推論は1回、出力上限は128トークン、HTTP タイムアウトは30秒です。会話履歴は保存しません。シェルの履歴にも残り得るため機密情報は入力しないでください。
+[画面を開く](http://127.0.0.1:5173) → 質問を入力して Enter → 新しいチャット → 履歴から元の会話に戻る。履歴はタブ内のメモリにだけ保持し、再読み込みで消えます。API は 3000 番で動きます。
 
-## 構成と費用
+## 開発とテスト
 
-- `infra/` は専用リソースグループ、Foundry アカウント、プロジェクト、モデルデプロイ、実行ユーザーへの Cognitive Services OpenAI User ロール割り当てを管理します。権限の範囲はこのアカウントです。
-- `app/` は Bun の TypeScript 直接実行と組み込み fetch を使います。Azure Identity の AzureCliCredential でトークンを取得し、アカウントの [Chat Completions v1](https://learn.microsoft.com/en-us/azure/ai-foundry/openai/latest) を呼びます。プロジェクト URL は使用しません。ローカル接続用の公開ネットワークアクセスは有効、キー認証は無効です。
-- Japan East の `gpt-4.1-mini`（2025-04-14）、GlobalStandard、容量 1 が既定です。[Global Standard](https://learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/deployment-types) はトークン従量課金で、日本国外で処理される可能性があります。容量は料金上限ではありません。[料金表](https://azure.microsoft.com/pricing/details/cognitive-services/openai-service/) を確認してください。
+- `apps/web` は React 19 と Vite 7 を使い、Astryx の ChatComposer、ChatMessage、Button を組み合わせます。
+- `apps/api` は Bun の HTTP サーバーです。1回につき直近5往復と今回の質問を渡します。各メッセージは2000文字以内、出力は512トークンまで、推論タイムアウトは30秒です。
+- [OpenAPI 定義](packages/api-specs/openapi.yaml) は GET /health、POST /api/chat、OPTIONS /api/chat を定義します。変更時は `bun run api:generate` を実行し、[生成型](packages/api-specs/generated.ts) もコミットします。画面と API が同じ型を参照します。
 
-## 新規構築
+```sh
+bun run typecheck  # 生成型の鮮度と各アプリの型
+bun test           # 外部通信なし
+bun run build      # apps/web/dist
+bunx e2e-web install chromium  # 初回のみ
+bun run test:e2e
+```
 
-Bun、Azure CLI、Terraform 1.9 以上 2.0 未満を用意します。検証には Terraform 1.11.3、AzureRM 4.81.0、Bun 1.3.13 を使用。対象サブスクリプションでリソースグループと Foundry の作成、プロバイダー登録、ロール割り当ての権限が必要です。
+[e2e](https://e2e.com/) の Web エンジンで PC とスマホ幅の Chromium を検証します。Node.js 24 を利用。専用デモを 5187 番と 3017 番で自動起動し、モデル呼び出しなしで連続質問と履歴の復元を確認します。
+
+## Azure に展開する場合
+
+Terraform 1.11.3、AzureRM 4.81.0、Azure CLI、Docker を使用。専用のサブスクリプションでリソース作成、プロバイダー登録、ロール割り当て、ACR へのプッシュ権限が必要です。公開サイトには秘密情報を置かず、検証用 API は指定したグローバル IPv4 のみに制限します。共有回線では同じ送信元 IP の人も利用できるので、一般公開前に利用者認証を追加してください。
+
+Japan East の GPT-4.1 mini（2025-04-14、GlobalStandard）が利用可能か確認してください。日本国外で推論される可能性があります。モデルのトークン、ストレージ・転送、レジストリ、コンテナ実行に費用がかかります。API は 0〜1 レプリカです。停止中もレジストリなどは課金対象になり得ます。前回の Foundry が論理削除中の場合は、同名の再作成が可能になるまで待ちます。
+
+### 1. 基盤を作成
 
 ```sh
 az login
-az account list -o table
-az account set --subscription "<検証用サブスクリプションID>"
+az account set --subscription "<検証用ID>"
 az account show --query '{subscription:id,tenant:tenantId,name:name}'
-az provider register --namespace Microsoft.CognitiveServices --wait
+for ns in Microsoft.CognitiveServices Microsoft.App Microsoft.ContainerRegistry Microsoft.Storage Microsoft.ManagedIdentity Microsoft.OperationalInsights; do
+  az provider register -n "$ns" --wait
+done
 az cognitiveservices usage list -l japaneast --query "[?name.value=='OpenAI.GlobalStandard.gpt4.1-mini'].[currentValue,limit]" -o table
-```
-
-使用量が上限未満で、モデルの新規デプロイが可能なことを確認します。変更する場合は `infra/variables.tf` の変数 `location` と `model` を参照し、下記の変数ファイルに上書き値を追加してください。
-
-```sh
 printf 'subscription_id = "%s"\ntenant_id = "%s"\n' "$(az account show --query id -o tsv)" "$(az account show --query tenantId -o tsv)" > infra/terraform.tfvars
 terraform -chdir=infra init
 terraform -chdir=infra workspace show
 terraform -chdir=infra fmt -check -recursive
 terraform -chdir=infra validate
-terraform -chdir=infra plan -out=sample.tfplan
+terraform -chdir=infra plan -out=base.tfplan
 ```
 
-ローカル state、default workspace を使用します。新規作成5件と対象の権限を確認してから適用します。state、plan、実値の設定ファイルは共有せず、削除完了まで state を安全に保管してください。
+初回は api_tag を空のままにします。変数ファイルが既にある場合は上書きせず内容を確認してください。ローカル state と default workspace を使い、対象と plan を確認後に適用します。state と plan は機密情報として保護します。
 
 ```sh
-terraform -chdir=infra apply -parallelism=1 sample.tfplan
-bun install --cwd app --frozen-lockfile
+terraform -chdir=infra apply -parallelism=1 base.tfplan
 ```
 
-## 接続設定と検証
-
-Terraform の出力から `app/.env` を作ります。別端末で state がない場合は構築者が出力した同じ2項目を設定します。既存の環境変数があればそちらが優先されます。
+ローカルから実モデルを試す場合は、構築したユーザーでログインし、以下を実行します。デモ用サーバーを先に停止してください。
 
 ```sh
-endpoint=$(terraform -chdir=infra output -raw endpoint) &&
-deployment=$(terraform -chdir=infra output -raw deployment) &&
-printf 'AZURE_OPENAI_ENDPOINT=%s\nAZURE_OPENAI_DEPLOYMENT=%s\n' "$endpoint" "$deployment" > app/.env
-
-bun run --cwd app typecheck
-bun test --cwd app
-bun run --cwd app start
+printf 'AZURE_OPENAI_ENDPOINT=%s\nAZURE_OPENAI_DEPLOYMENT=%s\n' "$(terraform -chdir=infra output -raw endpoint)" "$(terraform -chdir=infra output -raw deployment)" > apps/api/.env
+bun run dev:azure
 ```
 
-型チェックとモックテストは Azure への接続不要です。最後のコマンドのみ実モデルを呼びます。桜について空でない回答とモデル名、使用量が表示されれば成功です。403 はロールの反映を待ってログイン先を確認し、404 はデプロイ名、429 は利用枠を確認してください。
+### 2. API コンテナを登録
 
-## 後片付け
+```sh
+az acr login -n "$(terraform -chdir=infra output -raw registry)"
+image="$(terraform -chdir=infra output -raw registry_host)/chat-api:v1"
+docker build --platform linux/amd64 -f apps/api/Dockerfile -t "$image" .
+docker push "$image"
+```
 
-構築に使ったアカウント、サブスクリプション、state と workspace を確認します。専用グループに管理外のリソースがないこと、削除計画が今回の分だけであることを確認してから適用してください。
+次の2行を `infra/terraform.tfvars` に追記し、例示 IP をブラウザの送信元グローバル IPv4 に変更します。更新ごとに新しいタグを使います。
+
+```hcl
+api_tag     = "v1"
+client_ipv4 = "203.0.113.10"
+```
+
+```sh
+terraform -chdir=infra plan -out=api.tfplan
+# 変更対象を確認後に実行
+terraform -chdir=infra apply api.tfplan
+```
+
+### 3. 静的ファイルだけを配信
+
+```sh
+VITE_API_URL="$(terraform -chdir=infra output -raw api_url)" bun run build
+az storage blob upload-batch --auth-mode login --account-name "$(terraform -chdir=infra output -raw web_storage)" -s apps/web/dist -d '$web' --overwrite
+terraform -chdir=infra output -raw web_url
+```
+
+出力 URL から質問し、実モデル名と回答を確認します。接続できない場合は送信元 IP、静的サイトのオリジン、ロールの反映、モデルの利用枠を確認します。初回はコンテナの起動に時間がかかることがあります。
+
+### 削除
+
+専用グループに共有リソースがないことを確認します。レジストリ内のイメージと静的ファイルも削除対象です。
 
 ```sh
 az resource list -g rg-foundry-sample -o table
 terraform -chdir=infra plan -destroy -out=destroy.tfplan
+# 削除対象を確認後に実行
 terraform -chdir=infra apply destroy.tfplan
 terraform -chdir=infra state list
 az group exists --name rg-foundry-sample
 ```
 
-グループが存在しないこと（false）と Azure Cost Management での継続課金の有無を確認します。Foundry アカウントは論理削除されるため、同名での再作成には復元や保持期間の経過が必要になる場合があります。サブスクリプション共通のプロバイダー登録は残します。
+state が空、グループが false となることを確認し、Azure Cost Management で継続課金を確認します。Foundry は論理削除し、サブスクリプションのプロバイダー登録は残します。

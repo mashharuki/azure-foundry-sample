@@ -1,17 +1,19 @@
-import { AzureCliCredential } from "@azure/identity";
+import { AzureCliCredential, ManagedIdentityCredential } from "@azure/identity";
+import type { Message } from "@foundry/api-specs";
 
-/**
- * チャットメソッド
- * @param prompt
- * @param env
- * @param credential
- * @param request
- * @returns
- */
+export class InferenceError extends Error {
+  readonly status: number;
+  constructor(status: number) { super("Foundry inference failed"); this.status = status; }
+}
+
+const credential = Bun.env.AZURE_CLIENT_ID
+  ? new ManagedIdentityCredential({ clientId: Bun.env.AZURE_CLIENT_ID })
+  : new AzureCliCredential();
+
 export async function chat(
-  prompt: string,
+  messages: Message[],
   env: Record<string, string | undefined> = Bun.env,
-  credential: Pick<AzureCliCredential, "getToken"> = new AzureCliCredential(),
+  auth: Pick<AzureCliCredential, "getToken"> = credential,
   request: (url: string, options: RequestInit) => Promise<Response> = fetch,
 ) {
   // 環境変数からエンドポイントとデプロイ名を取得する
@@ -21,13 +23,9 @@ export async function chat(
   if (!endpoint || !/^https:\/\/[a-z0-9-]+\.openai\.azure\.com$/i.test(endpoint) || !deployment) {
     throw new Error("AZURE_OPENAI_ENDPOINT と AZURE_OPENAI_DEPLOYMENT を確認してください。");
   }
-  if (!prompt.trim() || prompt.length > 2000) {
-    throw new Error("質問は1〜2000文字で入力してください。");
-  }
-
   // 認証トークンを取得する
-  const token = await credential.getToken("https://cognitiveservices.azure.com/.default")
-    .catch(() => { throw new Error("Azure CLI の認証に失敗しました。az login を確認してください。"); });
+  const token = await auth.getToken("https://cognitiveservices.azure.com/.default")
+    .catch(() => { throw new Error("Azure の認証に失敗しました。"); });
 
   // チャット API を呼び出す
   const response = await request(`${endpoint}/openai/v1/chat/completions`, {
@@ -40,20 +38,12 @@ export async function chat(
     },
     body: JSON.stringify({
       model: deployment,
-      messages: [{ role: "user", content: prompt }],
-      max_completion_tokens: 128,
+      messages,
+      max_completion_tokens: 512,
     }),
   });
 
-  if (!response.ok) {
-    const hints: Record<number, string> = {
-      401: "ログイン先を確認してください。",
-      403: "推論ロールと反映状況を確認してください。",
-      404: "エンドポイントとデプロイ名を確認してください。",
-      429: "利用制限です。時間を置いて再実行してください。",
-    };
-    throw new Error(`Foundry HTTP ${response.status} ${hints[response.status] ?? ""}`);
-  }
+  if (!response.ok) throw new InferenceError(response.status);
   // レスポンスを解析する
   const result = await response.json();
   const text = result?.choices?.[0]?.message?.content;

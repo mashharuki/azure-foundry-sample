@@ -1,0 +1,16 @@
+**
+!package.json
+!bun.lock
+!apps/
+!apps/api/
+!apps/api/package.json
+!apps/api/src/
+!apps/api/src/*.ts
+!packages/
+!packages/api-specs/
+!packages/api-specs/*.ts
+!packages/api-specs/package.json
+!apps/web/
+!apps/web/package.json
+!packages/shared/
+!packages/shared/package.json

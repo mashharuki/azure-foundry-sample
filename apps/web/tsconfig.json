@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "Preserve",
+    "jsx": "react-jsx",
+    "strict": true,
+    "types": ["vite/client"],
+    "noEmit": true,
+    "skipLibCheck": true
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "@foundry/api-specs",
+  "private": true,
+  "type": "module",
+  "exports": "./index.ts"
+}
