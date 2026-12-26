@@ -2,7 +2,9 @@ import "@astryxdesign/core/astryx.css";
 import { Button } from "@astryxdesign/core/Button";
 import { ChatComposer, ChatMessage } from "@astryxdesign/core/Chat";
 import "@astryxdesign/core/reset.css";
-import { healthPath, threadsPath, type Message, type ThreadSummary } from "@foundry/api-specs";
+import { AnswerActions } from "./components/AnswerActions";
+import { ChatTools } from "./components/ChatTools";
+import { type Attachment, healthPath, threadsPath, type Message, type ThreadSummary } from "@foundry/api-specs";
 import { ArrowUpRight, Cloud, Code2, History, Layers3, Plus, Trash2, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -47,6 +49,8 @@ function App() {
   const [id, setId] = useState(() => crypto.randomUUID() as string);
   const [saved, setSaved] = useState<ThreadSummary[]>([]);
   const [session, setSession] = useState<Session>();
+  const [attachment, setAttachment] = useState<Attachment>();
+  const [agent, setAgent] = useState(false);
   const [draft, setDraft] = useState("");
   const [mode, setMode] = useState("接続中");
   const [models, setModels] = useState<string[]>([]);
@@ -82,6 +86,8 @@ function App() {
   useEffect(() => { bottom.current?.scrollIntoView({block:"end"}); }, [id, messages.length, busy, partial]);
 
   function select(next: string = crypto.randomUUID()) {
+    setAttachment(undefined);
+    setAgent(false);
     setId(next);
     setDraft("");
     setError("");
@@ -125,6 +131,7 @@ function App() {
     const question: Message = {role:"user", content:value.trim()};
     const next = [...messages, question];
     const payload = chatRequestSchema.safeParse({
+      attachment, agent,
       messages: session ? [question] : next.slice(-maxMessages),
       threadId: session && messages.length ? id : undefined,
       model: selected || undefined,
@@ -145,8 +152,9 @@ function App() {
     setDraft("");
     try {
       const reply = await streamReply(payload.data, session, controller.signal, part => setPartial(old => old + part));
+      setAttachment(undefined);
       const key = reply.threadId ?? id;
-      save([...next, {role:"assistant", content:reply.text, model:reply.model}], key);
+      save([...next, {role:"assistant", content:reply.text, model:reply.model, source:reply.source}], key);
       setId(key);
     } catch (err) {
       save(messages);
@@ -168,7 +176,7 @@ function App() {
         <Button label="履歴" variant="ghost" icon={<History size={18}/>} onClick={openHistory} isDisabled={busy || !ready}/>
         <Button label="新しいチャット" variant="secondary" icon={<Plus size={18}/>} onClick={() => select()} isDisabled={busy || !ready}/>
         {session?.account && <Button label="ログアウト" variant="ghost" isDisabled={busy}
-          onClick={() => { setThreads([]); setSaved([]); setDraft(""); void session.logout().catch(showError); }}/>}
+          onClick={() => { setThreads([]); setSaved([]); setDraft(""); setAttachment(undefined); void session.logout().catch(showError); }}/>}
       </nav>
     </header>
     {empty && <Landscape/>}
@@ -179,7 +187,8 @@ function App() {
         {messages.map((message,i) => <ChatMessage key={i} sender={message.role}
           name={message.role === "assistant" ? <span>Sora · <span>{message.model}</span></span> : "あなた"}>
           {message.role === "assistant"
-            ? <Suspense fallback={<span>表示中…</span>}><Answer text={message.content}/></Suspense>
+            ? <><Suspense fallback={<span>表示中…</span>}><Answer text={message.content}/></Suspense>
+              <AnswerActions key={id} text={message.content} source={message.source}/></>
             : <p className="bubble">{message.content}</p>}
         </ChatMessage>)}
         {busy && cancel.current && <ChatMessage sender="assistant" name="Sora">
@@ -193,6 +202,8 @@ function App() {
         <p>ログインすると、自分の会話を保存して次回も続けられます。</p>
         <Button label="Microsoft でログイン" onClick={() => void session.login().catch(showError)}/>
       </div>}
+      {ready && <ChatTools agent={agent} attachment={attachment} disabled={busy} loading={setBusy}
+        toggle={() => setAgent(value => !value)} attach={setAttachment} error={setError}/>}
       {ready && <div className="composer">
         <ChatComposer elevation="none" key={id} value={draft} onChange={setDraft} placeholder="メッセージを入力…" onSubmit={send}
           isDisabled={busy} isStopShown={Boolean(cancel.current)} onStop={() => cancel.current?.abort()} footerActions={

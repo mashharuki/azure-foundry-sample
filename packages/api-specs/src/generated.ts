@@ -111,9 +111,15 @@ export interface components {
         };
         Message: {
             model?: string;
+            source?: string;
             /** @enum {string} */
             role: "user" | "assistant";
             content: string;
+        };
+        /** @description 今回の質問にだけ使う UTF-8 の .txt / .md ファイル（最大 32 KiB） */
+        Attachment: {
+            name: string;
+            text: string;
         };
         /**
          * @example {
@@ -126,6 +132,9 @@ export interface components {
          *     }
          */
         ChatRequest: {
+            attachment?: components["schemas"]["Attachment"];
+            /** @description 省略時は無効 */
+            agent?: boolean;
             /** Format: uuid */
             threadId?: string;
             /** @description /health が返したモデル名。省略時は既定モデルを使用。 */
@@ -139,6 +148,7 @@ export interface components {
             text: string;
             /** @example demo */
             model: string;
+            source?: string;
         };
         ApiError: {
             error: string;
@@ -329,7 +339,7 @@ export interface operations {
             };
             404: components["responses"]["JsonError"];
             409: components["responses"]["JsonError"];
-            /** @description リクエストが 100000 バイトを超過 */
+            /** @description リクエストが 384000 バイトを超過 */
             413: {
                 headers: {
                     [name: string]: unknown;

@@ -76,3 +76,44 @@ test("Foundry の UTF-8 と CRLF が分割されても差分を復元し、途�
   assert.deepEqual(parts, ["桜","の花"]);
   await assert.rejects(run(""), /切断/);
 });
+
+test("RAG は関連する抜粋だけを Foundry に送り、参照元を返す", async () => {
+  const attachment = {name:"案内.md",text:"不要".repeat(400)+"図書館の開館時間は9時です。"};
+  const reply = await chat([{role:"user",content:"開館時間は？"}], env, credential, async (_, request) => {
+    const body = JSON.parse(String(request.body));
+    assert.match(body.messages[1].content,/9時/);
+    assert.ok(!body.messages[1].content.includes(attachment.text));
+    assert.equal(body.tools,undefined);
+    return Response.json({model:"test",choices:[{message:{content:"9時です。"}}]});
+  }, undefined, undefined, {attachment});
+  assert.match(reply.source ?? "", /案内.md/);
+});
+
+test("モデルの Tool Calling から実際の MCP 検索を経て回答生成に戻る", async () => {
+  let count = 0;
+  const result = await chat([{role:"user",content:"休館日は？"}], env, credential, async (_, request) => {
+    const body = JSON.parse(String(request.body));
+    if (++count === 1) {
+      assert.equal(body.tools.length, 2);
+      assert.equal(body.parallel_tool_calls,false);
+      return Response.json({choices:[{message:{tool_calls:[{
+        id:"abc",type:"function",function:{name:"search_file",arguments:JSON.stringify({query:"休館日"})},
+      }]}}]});
+    }
+    assert.equal(body.tools,undefined);
+    assert.equal(body.messages.at(-1).tool_call_id,"abc");
+    assert.match(body.messages.at(-1).content,/水曜/);
+    return Response.json({model:"test",choices:[{message:{content:"水曜です。"}}]});
+  }, undefined, undefined, {agent:true,attachment:{name:"guide.txt",text:"休館日は水曜"}});
+  assert.equal(count,2);
+  assert.match(result.source ?? "", /MCP · guide.txt/);
+});
+
+test("未登録のツール、添付のない検索、余分な引数を拒否する", async () => {
+  const {agent} = await import("../src/lib/tools");
+  for (const name of ["unknown","search_file","japan_time"]) {
+    await assert.rejects(agent(undefined, async () => ({
+      id:"id",type:"function",function:{name,arguments:'{"query":"test"}'},
+    })));
+  }
+});

@@ -25,6 +25,18 @@ bun run dev
 
 入力欄のモデル選択はデモ専用です。GPT-4.1 mini と GPT-OSS 120B の名前を使った固定応答で、モデルの性能比較はできません。会話を維持したまま次の質問から切り替わり、回答ごとに使用したデモ名が残ります。Azure 環境では既存の GPT-4.1 mini だけを使用します。
 
+### コピー・資料検索・エージェントを試す
+
+| 操作 | 確認できること |
+| --- | --- |
+| 回答中に停止し、再送して「コピー」を押す | 停止時は質問が戻り、完了後は Markdown 原文をコピーできます。自動コピーが許可されない場合は本文を手動でコピーできます。 |
+| 「資料を添付」で [library.md](tests/fixtures/library.md) を選び「図書館の開館時間は？」と質問 | デモでは検索した抜粋、Azure では抜粋を渡して生成した回答を表示します。回答の下に参照元を表示します。 |
+| 「エージェント」をオンにして添付なしで「今は何時？」と質問 | API 内の MCP サーバーが日本時間を返します。資料を添付すると検索ツールも利用できます。 |
+
+**資料の扱い**　1回につき UTF-8 の .txt または .md を1つ、最大32 KiB まで選べます。ブラウザが本文とファイル名を投稿し、API は500文字単位で80文字重ねて分割します。日本語の隣接2文字と英数字の単語の一致数で最大3件を取り出すキーワード方式の RAG です。一致がなければ先頭を参考にし、その旨を表示します。資料を再検索するときはもう一度添付します。ファイル自体や検索インデックスは永続化しません。ファイル名や回答に引用された内容は Azure の会話履歴に残ります。
+
+**推論と費用**　通常のチャットと資料検索は推論1回です。エージェントは Azure の Tool Calling でツールを1つ選び、結果から回答を生成するため最大2回の推論が発生します。デモでは添付の有無でツールを決めます。MCP TypeScript SDK 1.32.3 のインメモリ通信を使い、リクエスト単位でツール・引数を検証します。専用サーバーや検索サービスを追加しません。外部 URL や任意コマンドの実行はできません。
+
 ## 開発とテスト
 
 - `apps/web` は React 19 と Vite 7 を使い、Astryx の ChatComposer、ChatMessage、Button を組み合わせます。
@@ -59,7 +71,7 @@ VS Code でリポジトリのルートを開くと、[ワークスペース設�
 
 ## Azure に展開する場合
 
-Terraform 1.11.3、AzureRM 4.81.0、AzureAD 3.10、jq、Azure CLI、Docker を使用。専用のサブスクリプションでリソース作成、プロバイダー登録、ロール割り当て、ACR へのプッシュ権限が必要です。公開サイトには秘密情報を置かず、検証用 API は指定したグローバル IPv4 のみに制限します。Entra テナントでアプリ登録、サービスプリンシパル作成、スコープの事前承認が可能なアカウントを使います。許可 IP 内の同一テナントのユーザーがログインできます。
+Terraform 1.11.3、AzureRM 4.81.0、AzureAD 3.10、GitHub Provider 6.13、Bash、jq、shasum、Azure CLI、Docker を使用。専用のサブスクリプションでリソース作成、プロバイダー登録、ロール割り当て、ACR へのプッシュ権限が必要です。公開サイトには秘密情報を置かず、検証用 API は指定したグローバル IPv4 のみに制限します。Entra テナントでアプリ登録、サービスプリンシパル作成、スコープの事前承認が可能なアカウントを使います。許可 IP 内の同一テナントのユーザーがログインできます。
 
 Japan East の GPT-4.1 mini（2025-04-14、GlobalStandard）が利用可能か確認してください。日本国外で推論される可能性があります。モデルのトークン、ストレージ・転送、レジストリ、Cosmos DB の要求ユニットと保存量、コンテナ実行に費用がかかります。API は 0〜1 レプリカです。停止中もレジストリなどは課金対象になり得ます。前回の Foundry が論理削除中の場合は、初回の plan 前に `infra/terraform.tfvars` に別の接頭辞（例 `foundry_prefix = "sora-chat"`）を指定できます。構築後に接頭辞を変えるとアカウントの置換が発生します。
 
@@ -86,6 +98,17 @@ terraform -chdir=infra plan -out=base.tfplan
 ```sh
 terraform -chdir=infra apply -parallelism=1 base.tfplan
 ```
+
+### state を専用ストレージに移す
+
+初回はローカル state で構築します。[履歴](infra/modules/history/) と [state](infra/modules/state/) は同じルートの子モジュールです。state 用には非公開・共有キー無効の Standard LRS アカウントを作成します。Blob の保存量・バージョン・操作に料金が発生します。Terraform 実行者のデータ権限が反映された後、リポジトリ直下で実行します。
+
+```sh
+bun run infra:remote
+terraform -chdir=infra state list
+```
+
+[AzureRM backend](https://developer.hashicorp.com/terraform/language/backend/azurerm) の設定を Terraform 出力から `infra/sora-backend.tf.json` に生成し、Azure CLI 認証で `tfstate/sora.tfstate` にコピーします。移行確認では新旧の保存先を確認してから `yes` を入力します。移行前後のリソースと出力を照合します。初期化後も同じ作業ディレクトリと default workspace を使い、別端末や CI から同時に変更しないでください。生成設定は Git 対象外です。新しい作業ディレクトリを使うときは、元の設定を安全に引き継いでから init してください。
 
 ローカルから実モデルを試す場合は、構築したユーザーでログインし、以下を実行します。デモ用サーバーを先に停止してください。
 
@@ -153,21 +176,31 @@ AZURE_WEB_URL="$(terraform -chdir=infra output -raw web_url)" bun run test:azure
    # github_subject = "repo:OWNER/REPO:ref:refs/heads/main"
    ```
 
-2. plan で ID、フェデレーション、ACR・Web ストレージ・API のロール割り当てを確認し、適用します。GitHub のリポジトリ設定で Actions Variables に `terraform -chdir=infra output -json github_variables` の各キーと値を登録します。クライアントシークレットは不要です。
-3. `AZURE_DEPLOY_ENABLED` を `true` にすると main の push または手動実行で、検証成功後に API イメージをコミット SHA タグで更新し、静的ファイルを配信します。PR にはデプロイ権限を付けません。**次の Terraform 適用前に `api_tag` を配信した SHA に合わせてください。** 古い値で適用すると旧版に戻ります。
-4. 公開後は許可 IP からログインと回答を確認します。配信停止時は `AZURE_DEPLOY_ENABLED` を削除します。権限も外す場合は `github_subject` を空にして差分を確認、適用します。
+2. GitHub の対象リポジトリに限って Actions Variables の読み書きが可能な認証情報を `GITHUB_TOKEN` として実行環境に設定します。tfvars には書きません。既存の同名変数がない検証専用リポジトリで使います。対象の変数名は [outputs.tf](infra/outputs.tf) の `github_variables` にあります。Terraform の plan でリポジトリ名、変数、ID、フェデレーション、ACR・Web・API の権限を確認してから適用します。
+3. 初期値の `github_deploy_enabled = false` では CI のみです。true にして適用すると、以後 main の push または手動実行でテスト後に配信します。Actions は OIDC で Azure に接続します。Azure のクライアントシークレットは不要です。**配信後、次の Terraform 適用前に api_tag を配信したコミット SHA に合わせてください。** 古い値で適用すると旧版に戻ります。
+4. ロールや変数を削除するまで、構築時の `github_subject` と同じ所有者とリポジトリを維持してください。公開後は許可 IP からログインと回答を確認します。
 
-### 削除
+### 検証環境を一括削除
 
-専用グループに共有リソースがないことを確認します。CD を無効化し、Actions Variables を削除します。レジストリ内のイメージ、静的ファイル、Cosmos DB の会話、グループ外の Entra アプリ登録も Terraform の削除対象です。
+**リモート state を使った場合は、直接 terraform destroy すると保存先まで先に削除される可能性があります。** [削除スクリプト](scripts/state.sh) を使ってください。ほかのデプロイを停止し、専用グループに共有リソースがないこと、対象のテナント・サブスクリプションと GitHub の権限を確認します。構築時の tfvars と .terraform は残しておきます。
 
 ```sh
+az account show --query '{subscription:id,tenant:tenantId,name:name}'
 az resource list -g rg-foundry-sample -o table
-terraform -chdir=infra plan -destroy -out=destroy.tfplan
-# 削除対象を確認後に実行
-terraform -chdir=infra apply destroy.tfplan
-terraform -chdir=infra state list
-az group exists --name rg-foundry-sample
+bun run infra:destroy
 ```
 
-state が空、グループが false となることを確認し、Azure Cost Management で継続課金を確認します。Foundry は論理削除し、サブスクリプションのプロバイダー登録は残します。
+リモート利用時は、最初に state をローカルへ戻すコピーの確認が表示されます。移行後の照合に成功すると Terraform の削除計画が出ます。ローカル運用時は移行を省略します。いずれも削除対象を確認してから `yes` を入力します。自動承認は行いません。
+
+- **削除対象**　専用グループ、Foundry、モデル、プロジェクト、Container Apps、ACR とイメージ、静的サイト、履歴 DB、state 保存先、Entra アプリ、専用 ID と権限、設定した場合は OIDC 連携と Terraform 管理の Actions 変数です。
+- **残るもの**　GitHub リポジトリ、ワークフローファイルと実行履歴、ローカルのバックアップ・設定、サブスクリプションのプロバイダー登録、サービス側の論理削除・保持対象です。Foundry は強制消去しません。
+- **移行失敗時**　`infra/.state-transition` がある場合、再実行を停止します。別端末で変更せず、移行先・移行元のバックアップを保護し、権限と構成を確認してから `terraform -chdir=infra init -migrate-state` でコピーを再開してください。削除のためローカルへ戻す場合、元の接続設定は `infra/sora-backend.tf.json.tfstate.backup` に退避します。以下の照合結果が一致し、目的の backend に全リソースがあることを確認した場合だけマーカーを退避して再開してください。状態が不明なまま空の state で作り直さないでください。
+
+```sh
+# 移行失敗からの復旧時のみ
+terraform -chdir=infra state pull | jq -esSc 'select(length == 1) | .[0] | select(.resources | length > 0) | {resources,outputs}' | shasum -a 256
+cat infra/.state-transition
+terraform -chdir=infra state list
+```
+
+削除完了後は `terraform -chdir=infra state list` が空、`az group exists --name rg-foundry-sample` が false であることを確認します。Azure Cost Management でも継続課金の有無を確認します。

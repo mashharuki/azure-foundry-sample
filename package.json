@@ -4,6 +4,8 @@
   "packageManager": "bun@1.3.13",
   "workspaces": ["apps/*", "packages/*"],
   "scripts": {
+    "infra:remote": "bash scripts/state.sh remote",
+    "infra:destroy": "bash scripts/state.sh destroy",
     "api:generate": "openapi-typescript packages/api-specs/openapi.yaml -o packages/api-specs/src/generated.ts",
     "api:check": "bun run api:generate --check",
     "dev": "CHAT_MODE=demo bun run --parallel api web",

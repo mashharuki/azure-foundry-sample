@@ -1,3 +1,4 @@
+import { agent, search, type Options } from "./tools";
 import { chatPath, healthPath, threadsPath, type Message, type Reply, type StreamEvent } from "@foundry/api-specs";
 import { chatRequestSchema, errorSchema, healthSchema, invalidQuestion, maxLength, maxMessages, replySchema } from "shared";
 import { chat, InferenceError } from "./client";
@@ -7,27 +8,36 @@ import type { HistoryStore } from "./history";
 const defaultModels = { "gpt-4.1-mini": Bun.env.AZURE_OPENAI_DEPLOYMENT ?? "sample-chat" };
 const demoModels = { "gpt-4.1-mini": "demo", "gpt-oss-120b": "demo-oss" };
 
-export async function inferAzure(messages: Message[], deployment: string, delta?: Delta, signal?: AbortSignal) {
+export async function inferAzure(messages: Message[], deployment: string, delta?: Delta, signal?: AbortSignal, options?: Options) {
   return chat(messages, {
     AZURE_OPENAI_ENDPOINT: Bun.env.AZURE_OPENAI_ENDPOINT,
     AZURE_OPENAI_DEPLOYMENT: deployment,
-  }, undefined, undefined, delta, signal);
+  }, undefined, undefined, delta, signal, options);
 }
 
-export async function demo(messages: Message[], deployment = "demo"): Promise<Reply> {
+export async function demo(messages: Message[], deployment = "demo", _delta?: Delta, signal?: AbortSignal, options: Options = {}): Promise<Reply> {
   const question = messages.at(-1)!.content;
+  const model = deployment === "demo-oss" ? "gpt-oss-120b (デモ)" : "gpt-4.1-mini (デモ)";
+  if (options.agent || options.attachment) {
+    const evidence = options.agent ? (await agent(options.attachment, async () => ({
+      id:"demo", type:"function", function: options.attachment
+        ? {name:"search_file", arguments:JSON.stringify({query:question})}
+        : {name:"japan_time", arguments:"{}"},
+    }),signal)).evidence : search(options.attachment!,question);
+    return {model, source:evidence.source, text:"デモの取得結果\n\n" + evidence.text.slice(0, 400)};
+  }
   const text = /Terraform/i.test(question) ? "Terraform は、クラウドの構成をコードで管理するツールです。plan で変更内容を確認し、apply で反映します。"
     : /React|Vite/i.test(question) ? "### React と Vite の役割\n\n- **React** で画面を組み立てます。\n- **Vite** で静的ファイルにビルドします。\n\n---\n\nブラウザが API に質問を送ります。"
     : /Azure|Foundry/i.test(question) ? "Azure では Blob Storage が画面を配信し、Container Apps の API がマネージド ID で Microsoft Foundry を呼び出します。"
     : `「${question.slice(0, 60)}」を受け取りました。これはデモの${(messages.length + 1) / 2}回目の返信です。Azure、React、Terraform の例を試せます。`;
   return {
     text: deployment === "demo-oss" ? "### 要点まとめ\n\n" + text : text,
-    model: deployment === "demo-oss" ? "gpt-oss-120b (デモ)" : "gpt-4.1-mini (デモ)",
+    model,
   };
 }
 
 type Delta = (text: string) => void;
-type Infer = (messages: Message[], deployment: string, delta?: Delta, signal?: AbortSignal) => Promise<Reply>;
+type Infer = (messages: Message[], deployment: string, delta?: Delta, signal?: AbortSignal, options?: Options) => Promise<Reply>;
 type Storage = { authenticate: (req: Request) => Promise<string | null>; history: HistoryStore };
 
 function failure(error: unknown): [string, number] {
@@ -79,8 +89,8 @@ export function createApi(
       if (req.method !== "POST") return error("POST only", 405);
       if (req.headers.get("content-type")?.split(";")[0] !== "application/json") return error("JSON only", 415);
       const request = chatRequestSchema.safeParse(await req.json().catch(() => null));
-      if (!request.success) return error(invalidQuestion, 400);
-      const { threadId, messages, model = models[0] } = request.data;
+      if (!request.success) return error(request.error.issues.some(issue => issue.path[0] === "attachment") ? "添付は32 KiB以内の .txt または .md にしてください。" : invalidQuestion, 400);
+      const { threadId, attachment, agent: useAgent, messages, model = models[0] } = request.data;
       if (!Object.hasOwn(deployments, model)) return error("選択できないモデルです。", 400);
       const previous = storage && owner && threadId ? await storage.history.read(owner, threadId) : null;
       if (threadId && !previous) return error("会話が見つかりません。", 404);
@@ -92,8 +102,8 @@ export function createApi(
       const abort = new AbortController();
       const signal = AbortSignal.any([req.signal, abort.signal]);
       async function run(delta?: Delta): Promise<Reply> {
-        const result = await infer(context, deployments[model], delta, signal);
-        const reply = replySchema.parse({text: result.text.slice(0,maxLength), model: result.model});
+        const result = await infer(context, deployments[model], delta, signal, {attachment, agent:useAgent});
+        const reply = replySchema.parse({text: result.text.slice(0,maxLength), model: result.model, ...(result.source && {source:result.source})});
         if (delta && infer === demo) {
           for (const part of reply.text.match(/.{1,5}/gsu) ?? []) {
             signal.throwIfAborted();
@@ -107,7 +117,7 @@ export function createApi(
         await storage.history.save(owner, {
           id, title: previous?.thread.title ?? question.content.slice(0,64),
           updatedAt: new Date().toISOString(),
-          messages: [...history, {role:"assistant",content:reply.text,model:reply.model}],
+          messages: [...history, {role:"assistant",content:reply.text,model:reply.model,source:reply.source}],
         }, previous?.etag);
         return { ...reply, threadId: id };
       }

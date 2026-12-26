@@ -141,7 +141,7 @@ resource "azurerm_container_app" "api" {
   revision_mode                = "Single"
   workload_profile_name        = "Consumption"
   depends_on = [
-    azurerm_cosmosdb_sql_role_assignment.history,
+    module.history,
     azuread_application_pre_authorized.spa,
     azurerm_role_assignment.pull,
     azurerm_role_assignment.api_inference,
@@ -219,9 +219,13 @@ locals {
     ENTRA_TENANT_ID = var.tenant_id
     ENTRA_API_ID    = azuread_application.api.client_id
     ENTRA_SPA_ID    = azuread_application.spa.client_id
-    COSMOS_ENDPOINT = azurerm_cosmosdb_account.history.endpoint
+    COSMOS_ENDPOINT = module.history.endpoint
   }
   github_enabled = var.github_subject != ""
+  # 旧形式の OWNER/REPO と、ID 付きの OWNER@123/REPO@456 の両方に対応する。
+  github_slug  = try(split("/", split(":", var.github_subject)[1]), ["", ""])
+  github_owner = split("@", local.github_slug[0])[0]
+  github_repo  = split("@", local.github_slug[1])[0]
 }
 
 # 単一テナント専用の API。v2 トークンの aud は API のクライアント ID になる。
@@ -281,46 +285,43 @@ resource "azuread_application_pre_authorized" "spa" {
   permission_ids       = [local.chat_scope]
 }
 
-# 履歴専用のサーバーレス Cosmos DB。キー認証は無効化し、データ用 RBAC を使う。
-resource "azurerm_cosmosdb_account" "history" {
-  name                         = "sora-history-${substr(sha256(var.subscription_id), 0, 14)}"
-  location                     = var.location
-  resource_group_name          = azurerm_resource_group.sample.name
-  offer_type                   = "Standard"
-  kind                         = "GlobalDocumentDB"
-  local_authentication_enabled = false
-  capabilities { name = "EnableServerless" }
-  consistency_policy { consistency_level = "Session" }
-  geo_location {
-    location          = var.location
-    failover_priority = 0
+# 既存の履歴を再作成せず、管理アドレスだけをモジュール配下に移す。
+moved {
+  from = azurerm_cosmosdb_account.history
+  to   = module.history.azurerm_cosmosdb_account.history
+}
+moved {
+  from = azurerm_cosmosdb_sql_database.history
+  to   = module.history.azurerm_cosmosdb_sql_database.history
+}
+moved {
+  from = azurerm_cosmosdb_sql_container.threads
+  to   = module.history.azurerm_cosmosdb_sql_container.threads
+}
+moved {
+  from = azurerm_cosmosdb_sql_role_assignment.history
+  to   = module.history.azurerm_cosmosdb_sql_role_assignment.history
+}
+
+module "history" {
+  source          = "./modules/history"
+  resource_group  = azurerm_resource_group.sample.name
+  location        = var.location
+  subscription_id = var.subscription_id
+  principals = {
+    api       = azurerm_user_assigned_identity.api.principal_id
+    developer = data.azurerm_client_config.current.object_id
   }
 }
 
-resource "azurerm_cosmosdb_sql_database" "history" {
-  name                = "sora"
-  resource_group_name = azurerm_resource_group.sample.name
-  account_name        = azurerm_cosmosdb_account.history.name
-}
-
-# 検証済みのテナント ID とユーザー ID を連結した owner で履歴を分ける。
-resource "azurerm_cosmosdb_sql_container" "threads" {
-  name                  = "threads"
-  resource_group_name   = azurerm_resource_group.sample.name
-  account_name          = azurerm_cosmosdb_account.history.name
-  database_name         = azurerm_cosmosdb_sql_database.history.name
-  partition_key_paths   = ["/owner"]
-  partition_key_version = 2
-}
-
-# Cosmos DB Built-in Data Contributor を API とローカル開発者に限定する。
-resource "azurerm_cosmosdb_sql_role_assignment" "history" {
-  for_each            = { api = azurerm_user_assigned_identity.api.principal_id, developer = data.azurerm_client_config.current.object_id }
-  resource_group_name = azurerm_resource_group.sample.name
-  account_name        = azurerm_cosmosdb_account.history.name
-  role_definition_id  = "${azurerm_cosmosdb_account.history.id}/sqlRoleDefinitions/00000000-0000-0000-0000-000000000002"
-  scope               = "${azurerm_cosmosdb_account.history.id}/dbs/${azurerm_cosmosdb_sql_database.history.name}/colls/${azurerm_cosmosdb_sql_container.threads.name}"
-  principal_id        = each.value
+# 初回はローカル state で作成し、準備後に専用 Blob へ移行する。
+module "state" {
+  providers       = { azurerm = azurerm.state }
+  source          = "./modules/state"
+  resource_group  = azurerm_resource_group.sample.name
+  location        = var.location
+  subscription_id = var.subscription_id
+  principal_id    = data.azurerm_client_config.current.object_id
 }
 
 # GitHub Actions 専用の ID。アプリ実行用の ID と分け、推論・履歴権限は付けない。
@@ -358,4 +359,17 @@ resource "azurerm_role_assignment" "release" {
   role_definition_name = "Container Apps Contributor"
   principal_type       = "ServicePrincipal"
   principal_id         = azurerm_user_assigned_identity.github[0].principal_id
+}
+
+# 検証専用リポジトリの Actions 変数だけを管理する。削除時は Azure の権限を外す前に取り除く。
+resource "github_actions_variable" "chat" {
+  for_each      = local.github_variables
+  repository    = local.github_repo
+  variable_name = each.key
+  value         = each.value
+  depends_on = [
+    azurerm_federated_identity_credential.main,
+    azurerm_role_assignment.publish,
+    azurerm_role_assignment.release,
+  ]
 }

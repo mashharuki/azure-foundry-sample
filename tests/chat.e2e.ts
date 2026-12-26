@@ -49,3 +49,26 @@ test("回答の途中で停止すると、未完成の会話は履歴に残ら�
   await screen.getByRole("button", "履歴").tap();
   await expect(screen.getByRole("dialog")).toContainText("まだ会話がありません");
 });
+
+test("資料の検索結果と参照元を表示し、回答をコピーする", async ({ app, screen }) => {
+  await app.open("/");
+  await screen.getByRole("button","資料を添付").setInputFiles("tests/fixtures/library.md");
+  await expect(screen.getByRole("button","添付を外す")).toBeVisible();
+  const input = screen.getByRole("textbox");
+  await input.fill("図書館の開館時間は？");
+  await input.press("Enter");
+  await expect(screen.getByLabel("会話")).toContainText("午前9時");
+  await expect(screen.getByLabel("会話")).toContainText("library.md");
+  await expect(screen.getByRole("button","資料を添付")).toBeVisible();
+  await screen.getByRole("button","コピー").tap();
+  await expect(screen.getByText("コピーしました")).toBeVisible();
+});
+
+test("エージェントで日本時間を取得する", async ({app,screen}) => {
+  await app.open("/");
+  await screen.getByRole("button","エージェント").tap();
+  const input = screen.getByRole("textbox");
+  await input.fill("今は何時？");
+  await input.press("Enter");
+  await expect(screen.getByLabel("会話")).toContainText("MCP · 日本時間");
+});

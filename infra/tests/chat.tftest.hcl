@@ -5,22 +5,29 @@ mock_provider "azurerm" {
   }
 }
 mock_provider "azuread" {}
+mock_provider "github" {}
+mock_provider "azurerm" { alias = "state" }
 
 variables {
-  subscription_id = "00000000-0000-4000-8000-000000000001"
-  tenant_id       = "00000000-0000-4000-8000-000000000002"
-  api_tag         = ""
-  github_subject  = ""
+  subscription_id       = "00000000-0000-4000-8000-000000000001"
+  tenant_id             = "00000000-0000-4000-8000-000000000002"
+  api_tag               = ""
+  github_subject        = ""
+  github_deploy_enabled = false
 }
 
 run "bootstrap" {
   command = plan
   assert {
-    condition     = length(azurerm_container_app.api) == 0 && length(azurerm_user_assigned_identity.github) == 0
+    condition     = output.state_backend.use_azuread_auth && output.state_backend.container_name == "tfstate" && output.state_backend.storage_account_name != output.web_storage
+    error_message = "state は公開サイトから分離してください。"
+  }
+  assert {
+    condition     = length(github_actions_variable.chat) == 0 && length(azurerm_container_app.api) == 0 && length(azurerm_user_assigned_identity.github) == 0
     error_message = "初回は API と GitHub Actions の ID を作成しません。"
   }
   assert {
-    condition     = !azurerm_cosmosdb_account.history.local_authentication_enabled && one(azurerm_cosmosdb_sql_container.threads.partition_key_paths) == "/owner"
+    condition     = !module.history.key_auth && module.history.partition == "/owner"
     error_message = "キー認証を無効にし owner で分割してください。"
   }
 }
@@ -31,6 +38,10 @@ run "release" {
     api_tag        = "test"
     client_ipv4    = "203.0.113.10"
     github_subject = "repo:example@123456/sora@456789:ref:refs/heads/main"
+  }
+  assert {
+    condition     = github_actions_variable.chat["AZURE_DEPLOY_ENABLED"].value == "false" && github_actions_variable.chat["AZURE_CLIENT_ID"].repository == "sora" && local.github_owner == "example"
+    error_message = "指定したリポジトリで CD を無効にして開始します。"
   }
   assert {
     condition     = length(azurerm_role_assignment.release) == 1 && azurerm_federated_identity_credential.main[0].subject == var.github_subject

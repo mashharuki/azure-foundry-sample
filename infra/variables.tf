@@ -72,3 +72,9 @@ variable "github_subject" {
     error_message = "GitHub OIDC の main ブランチ用 subject を指定してください。"
   }
 }
+
+# main への push での配信は明示的に有効化する。
+variable "github_deploy_enabled" {
+  type    = bool
+  default = false
+}

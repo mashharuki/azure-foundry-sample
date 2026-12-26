@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Sora Chat API
-  version: 1.1.0
+  version: 1.2.0
 paths:
   /health:
     get:
@@ -106,7 +106,7 @@ paths:
         '403':
           description: 許可されていないオリジン
         '413':
-          description: リクエストが 100000 バイトを超過
+          description: リクエストが 384000 バイトを超過
         '415':
           $ref: '#/components/responses/JsonError'
         '429':
@@ -173,12 +173,22 @@ components:
       required: [role, content]
       properties:
         model: { type: string }
+        source: { type: string }
         role: { type: string, enum: [user, assistant] }
         content: { type: string, minLength: 1, maxLength: 2000, pattern: '\S' }
+    Attachment:
+      type: object
+      required: [name, text]
+      description: 今回の質問にだけ使う UTF-8 の .txt / .md ファイル（最大 32 KiB）
+      properties:
+        name: { type: string, maxLength: 100 }
+        text: { type: string, minLength: 1, maxLength: 32768 }
     ChatRequest:
       type: object
       required: [messages]
       properties:
+        attachment: { $ref: '#/components/schemas/Attachment' }
+        agent: { type: boolean, description: 省略時は無効 }
         threadId: { type: string, format: uuid }
         model:
           description: /health が返したモデル名。省略時は既定モデルを使用。
@@ -201,6 +211,7 @@ components:
         threadId: { type: string, format: uuid }
         text: { type: string, minLength: 1, maxLength: 2000 }
         model: { type: string, example: demo }
+        source: { type: string }
     ApiError:
       type: object
       required: [error]

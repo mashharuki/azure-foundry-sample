@@ -35,3 +35,14 @@ test("不明なモードや欠損した応答を拒否する", () => {
   expect(replySchema.safeParse({text: "回答"}).success).toBe(false);
   expect(errorSchema.safeParse({error: " "}).success).toBe(false);
 });
+
+test("添付の種類・パス・バイト数・空の本文を検証する", () => {
+  const valid = (name:string, text:string) => chatRequestSchema.safeParse({
+    messages:[{role:"user",content:"質問"}],attachment:{name,text},
+  }).success;
+  expect(valid("案内.md","テスト")).toBe(true);
+  expect(valid("案内.pdf","テスト")).toBe(false);
+  expect(valid("../案内.txt","テスト")).toBe(false);
+  expect(valid("案内.txt","桜".repeat(11000))).toBe(false);
+  expect(valid("案内.txt","  ")).toBe(false);
+});

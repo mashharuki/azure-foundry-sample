@@ -46,8 +46,9 @@ output "web_environment" {
 }
 
 # CD で使う GitHub Actions Variables。トークンやパスワードは出力しない。
-output "github_variables" {
-  value = local.github_enabled && var.api_tag != "" ? merge(local.web_environment, {
+locals {
+  github_variables = local.github_enabled && var.api_tag != "" ? merge(local.web_environment, {
+    AZURE_DEPLOY_ENABLED  = tostring(var.github_deploy_enabled)
     AZURE_CLIENT_ID       = azurerm_user_assigned_identity.github[0].client_id
     AZURE_TENANT_ID       = var.tenant_id
     AZURE_SUBSCRIPTION_ID = var.subscription_id
@@ -58,4 +59,21 @@ output "github_variables" {
     VITE_API_URL          = "https://${azurerm_container_app.api[0].ingress[0].fqdn}"
     WEB_STORAGE           = azurerm_storage_account.web.name
   }) : {}
+}
+
+# backend ブロックからリソースを直接参照できないため、初回適用後に設定を生成する。
+output "state_backend" {
+  value = {
+    storage_account_name = module.state.account
+    container_name       = module.state.container
+    key                  = "sora.tfstate"
+    use_azuread_auth     = true
+    use_cli              = true
+    tenant_id            = var.tenant_id
+    subscription_id      = var.subscription_id
+  }
+}
+
+output "github_variables" {
+  value = local.github_variables
 }

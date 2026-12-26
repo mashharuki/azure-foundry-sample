@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ApiError, ChatRequest, Health, Message, Reply, Thread, ThreadSummary, StreamEvent } from "@foundry/api-specs";
+import type { Attachment, ApiError, ChatRequest, Health, Message, Reply, Thread, ThreadSummary, StreamEvent } from "@foundry/api-specs";
 
 export const maxLength = 2000;
 export const maxMessages = 11;
@@ -12,8 +12,17 @@ export const messageSchema = z.object({
   content: text,
 }) satisfies z.ZodType<Message>;
 
+export const maxFileBytes = 32 * 1024;
+export const attachmentSchema = z.object({
+  name: z.string().max(100).regex(/^[^/\\\x00-\x1f]+\.(txt|md)$/i),
+  text: z.string().max(maxFileBytes).refine(value => Boolean(value.trim()) && !value.includes("\0") &&
+    new TextEncoder().encode(value).length <= maxFileBytes),
+}) satisfies z.ZodType<Attachment>;
+
 // 複数ターンを許可しつつ、最後の発言は必ずユーザーの質問にする。
 export const chatRequestSchema = z.object({
+  agent: z.boolean().optional(),
+  attachment: attachmentSchema.optional(),
   threadId: z.uuid().optional(),
   model: z.string().min(1).optional(),
   messages: z.array(messageSchema).min(1).max(maxMessages).refine(messages =>
@@ -23,6 +32,7 @@ export const chatRequestSchema = z.object({
 }) satisfies z.ZodType<ChatRequest>;
 
 export const replySchema = z.object({
+  source: z.string().optional(),
   threadId: z.uuid().optional(),
   text,
   model: z.string().trim().min(1),
@@ -41,7 +51,7 @@ export const summarySchema = z.object({
   id: z.uuid(), title: z.string(), updatedAt: z.iso.datetime(),
 }) satisfies z.ZodType<ThreadSummary>;
 export const threadSchema = summarySchema.extend({
-  messages: z.array(messageSchema.extend({model: z.string().optional()})),
+  messages: z.array(messageSchema.extend({source: z.string().optional(), model: z.string().optional()})),
 }) satisfies z.ZodType<Thread>;
 export const eventSchema = z.discriminatedUnion("type", [
   z.object({type: z.literal("delta"), text: z.string()}),

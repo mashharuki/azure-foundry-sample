@@ -15,3 +15,5 @@ test-results/
 playwright-report/
 
 .e2e/
+/infra/sora-backend.tf.json
+/infra/.state-transition

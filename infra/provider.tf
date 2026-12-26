@@ -5,6 +5,10 @@ terraform {
   # Azure リソースを操作する AzureRM プロバイダーは 4.x 系を使う。
   # 実際に選ばれたバージョンは .terraform.lock.hcl に記録される。
   required_providers {
+    github = {
+      source  = "integrations/github"
+      version = "~> 6.0"
+    }
     azuread = {
       source  = "hashicorp/azuread"
       version = "~> 3.0"
@@ -33,4 +37,19 @@ provider "azurerm" {
 
 provider "azuread" {
   tenant_id = var.tenant_id
+}
+
+# キーを無効化した state 用ストレージだけ、データ操作にも Entra ID を使う。
+provider "azurerm" {
+  alias                           = "state"
+  storage_use_azuread             = true
+  subscription_id                 = var.subscription_id
+  tenant_id                       = var.tenant_id
+  resource_provider_registrations = "none"
+  features {}
+}
+
+# リポジトリ変数の管理時のみ、実行環境の GITHUB_TOKEN を利用する。
+provider "github" {
+  owner = local.github_enabled ? local.github_owner : null
 }

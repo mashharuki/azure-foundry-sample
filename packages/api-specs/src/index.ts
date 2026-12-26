@@ -15,3 +15,4 @@ export type Thread = components["schemas"]["Thread"];
 export type ThreadSummary = components["schemas"]["ThreadSummary"];
 export type StreamEvent = components["schemas"]["StreamEvent"];
 export const threadsPath = "/api/threads" satisfies keyof paths;
+export type Attachment = components["schemas"]["Attachment"];

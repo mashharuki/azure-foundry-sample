@@ -15,7 +15,8 @@ const server = Bun.serve({
   hostname: HOST ?? "127.0.0.1",
   port: Number(PORT ?? 3000),
   idleTimeout: 60,
-  maxRequestBodySize: 100_000,
+  // 添付と会話履歴が JSON のエスケープで膨らむ分も含めて制限する。
+  maxRequestBodySize: 384_000,
   fetch: CHAT_MODE === "demo" ? createApi(WEB_ORIGIN ?? "http://127.0.0.1:5173", demo) :
     createApi(WEB_ORIGIN ?? "http://127.0.0.1:5173", inferAzure, undefined, {
       authenticate: entra(required("ENTRA_TENANT_ID"), required("ENTRA_API_ID"), required("ENTRA_SPA_ID")),

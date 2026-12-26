@@ -1,6 +1,7 @@
 import { web } from "@e2e-dev/web";
 
 const app = {
+  permissions: { "clipboard-write": "grant" as const },
   url: "http://127.0.0.1:5187",
   command: { executable: "bun", args: ["run", "dev:e2e"], log: ".e2e/logs/app.log" },
 };
